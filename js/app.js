@@ -429,6 +429,140 @@ function obterItensDaVenda() {
   return lista;
 }
 
+function resolverClienteNaEdicao(venda, nomeDigitado, nick, whatsapp, tiktok, onResolvido) {
+  const nomeNorm = String(nomeDigitado || "").trim().toLowerCase();
+  if (!nomeNorm) {
+    mostrarNotificacao("⚠️ Por favor, informe o Nome do Cliente!", "erro");
+    return;
+  }
+
+  const idAtual = venda.clienteId || "";
+  const infoAtual = (state.clientesInfo || {})[idAtual];
+
+  // Descobre o nome "dono" do clienteId atual (olhando clientesInfo e outras vendas com o mesmo ID)
+  let nomeDonoAtual = infoAtual && infoAtual.nome ? String(infoAtual.nome).trim().toLowerCase() : "";
+  if (!nomeDonoAtual && idAtual) {
+    const outraVendaMesmoId = [...(state.historicoVendas || []), ...(state.agendamentos || [])]
+      .find(v => v.id !== venda.id && v.clienteId === idAtual && v.cliente);
+    if (outraVendaMesmoId) {
+      nomeDonoAtual = String(outraVendaMesmoId.cliente).trim().toLowerCase();
+    }
+  }
+
+  // 1. Se o clienteId atual já pertence a esse mesmo nome, mantém o vínculo sem perguntar
+  if (idAtual && nomeDonoAtual && nomeDonoAtual === nomeNorm) {
+    onResolvido(idAtual, false);
+    return;
+  }
+
+  // 2. Procura todos os clientes existentes com esse mesmo nome
+  const candidatosMap = new Map();
+
+  Object.entries(state.clientesInfo || {}).forEach(([cid, info]) => {
+    if (String(info?.nome || "").trim().toLowerCase() === nomeNorm) {
+      candidatosMap.set(cid, {
+        id: cid,
+        nome: info.nome || nomeDigitado,
+        nick: info.nick || "",
+        whatsapp: info.whatsapp || "",
+        tiktok: info.tiktok || "",
+        qtdPedidos: 0
+      });
+    }
+  });
+
+  [...(state.historicoVendas || []), ...(state.agendamentos || [])].forEach(v => {
+    if (v.id === venda.id) return;
+    if (String(v.cliente || "").trim().toLowerCase() !== nomeNorm) return;
+    const cid = v.clienteId || String(v.cliente || "").trim();
+    if (!candidatosMap.has(cid)) {
+      candidatosMap.set(cid, {
+        id: cid,
+        nome: v.cliente,
+        nick: v.nickCliente || "",
+        whatsapp: v.whatsapp || "",
+        tiktok: v.tiktok || "",
+        qtdPedidos: 0
+      });
+    }
+    const cand = candidatosMap.get(cid);
+    cand.qtdPedidos += 1;
+    if (!cand.nick && v.nickCliente) cand.nick = v.nickCliente;
+    if (!cand.whatsapp && v.whatsapp) cand.whatsapp = v.whatsapp;
+    if (!cand.tiktok && v.tiktok) cand.tiktok = v.tiktok;
+  });
+
+  const candidatos = Array.from(candidatosMap.values());
+
+  // 3. Nenhum cliente existente com esse nome -> cria um novo cliente automaticamente
+  if (candidatos.length === 0) {
+    const novoId = "cli-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4);
+    onResolvido(novoId, true);
+    return;
+  }
+
+  // 4. Existe 1 ou mais clientes com esse nome -> pergunta qual vincular ou se quer criar um novo
+  const modalAntigo = document.getElementById("modalEscolhaClienteEdicao");
+  if (modalAntigo) modalAntigo.remove();
+
+  const overlay = document.createElement("div");
+  overlay.id = "modalEscolhaClienteEdicao";
+  overlay.style.cssText = "position:fixed; inset:0; background:rgba(0,0,0,0.75); z-index:999999; display:flex; align-items:center; justify-content:center; padding:16px;";
+
+  const listaHtml = candidatos.map((c, idx) => `
+    <div data-cand-idx="${idx}" style="padding:12px; border:1px solid var(--border, rgba(255,255,255,0.12)); border-radius:10px; background:rgba(255,255,255,0.03); cursor:pointer; display:flex; justify-content:space-between; align-items:center; gap:10px; transition:background 0.15s;">
+      <div style="text-align:left;">
+        <div style="font-weight:700; color:#fff; font-size:14px;">👤 ${esc(c.nome)}</div>
+        <div style="font-size:12px; color:var(--muted, #aaa); margin-top:3px;">
+          🎮 ${esc(c.nick || "—")} · 📱 ${esc(c.whatsapp || "—")} · 🎵 ${esc(c.tiktok || "—")}
+        </div>
+        <div style="font-size:11px; color:var(--accent-light, #b388ff); margin-top:2px;">
+          ${c.qtdPedidos} pedido(s) registrado(s)
+        </div>
+      </div>
+      <span class="btn-gray" style="padding:6px 10px; font-size:12px; white-space:nowrap;">Vincular</span>
+    </div>
+  `).join("");
+
+  overlay.innerHTML = `
+    <div style="background:var(--card, #1a1025); border:1px solid var(--accent, #8e44ff); border-radius:14px; max-width:500px; width:100%; padding:20px; box-shadow:0 12px 40px rgba(0,0,0,0.6);">
+      <h3 style="margin:0 0 8px 0; color:#fff; font-size:16px;">⚠️ Cliente com nome já cadastrado</h3>
+      <p style="margin:0 0 14px 0; font-size:13px; color:var(--muted, #bbb); line-height:1.4;">
+        Encontramos <b>${candidatos.length}</b> cliente(s) chamado(s) <b style="color:#fff;">${esc(nomeDigitado)}</b>. Escolha em qual perfil deseja vincular esta venda ou crie um novo cliente:
+      </p>
+      <div id="listaCandidatosEdicao" style="display:flex; flex-direction:column; gap:8px; max-height:260px; overflow-y:auto; margin-bottom:16px;">
+        ${listaHtml}
+      </div>
+      <div style="display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap;">
+        <button type="button" id="btnCancelarEscolhaCli" class="btn-gray" style="padding:8px 14px;">Cancelar</button>
+        <button type="button" id="btnCriarNovoCliEdicao" class="btn-green" style="padding:8px 14px;">➕ Criar Novo Cliente</button>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(overlay);
+
+  overlay.querySelectorAll("[data-cand-idx]").forEach(el => {
+    el.addEventListener("mouseenter", () => el.style.background = "rgba(142,68,255,0.18)");
+    el.addEventListener("mouseleave", () => el.style.background = "rgba(255,255,255,0.03)");
+    el.addEventListener("click", () => {
+      const idx = Number(el.getAttribute("data-cand-idx"));
+      overlay.remove();
+      onResolvido(candidatos[idx].id, false);
+    });
+  });
+
+  overlay.querySelector("#btnCriarNovoCliEdicao").addEventListener("click", () => {
+    overlay.remove();
+    const novoId = "cli-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4);
+    onResolvido(novoId, true);
+  });
+
+  overlay.querySelector("#btnCancelarEscolhaCli").addEventListener("click", () => {
+    overlay.remove();
+  });
+}
+
 function salvarEdicaoVenda() {
   const vendaId = document.getElementById("editVendaId").value;
   const tipoRegistro = document.getElementById("editTipoRegistro")?.value || "venda";
@@ -472,119 +606,141 @@ function salvarEdicaoVenda() {
     }
   }
 
-  if (!isAgendamento) {
+  resolverClienteNaEdicao(venda, cliente, nick, whatsapp, tiktok, (clienteIdFinal, isNovoCliente) => {
+    if (!isAgendamento) {
       let somaVbVelhos = 0;
       if (venda.itens && venda.itens.length > 0) {
-          somaVbVelhos = venda.itens.reduce((acc, it) => acc + (Number(it.vbucks) || 0), 0);
+        somaVbVelhos = venda.itens.reduce((acc, it) => acc + (Number(it.vbucks) || 0), 0);
       }
 
       if (venda.itens && venda.itens.length > 0 && somaVbVelhos > 0) {
-          venda.itens.forEach(it => {
-              let cNome = it.contaEnvio || venda.conta;
-              let cObj = state.contas.find(c => c.nome === cNome);
-              if (cObj) cObj.vbucks = Number(cObj.vbucks) + (Number(it.vbucks) || 0);
-          });
+        venda.itens.forEach(it => {
+          let cNome = it.contaEnvio || venda.conta;
+          let cObj = state.contas.find(c => c.nome === cNome);
+          if (cObj) cObj.vbucks = Number(cObj.vbucks) + (Number(it.vbucks) || 0);
+        });
       } else {
-          let cObj = state.contas.find(c => c.nome === venda.conta);
-          if (cObj) cObj.vbucks = Number(cObj.vbucks) + (Number(venda.vbucks) || 0);
+        let cObj = state.contas.find(c => c.nome === venda.conta);
+        if (cObj) cObj.vbucks = Number(cObj.vbucks) + (Number(venda.vbucks) || 0);
       }
-  }
+    }
 
-  const valorEditInputEl = document.getElementById("editValorInput");
-  const novoValorEmReais = parseValorMonetario(valorEditInputEl ? valorEditInputEl.value : 0);
-  const baseMomento = venda.valorBaseMomento || state.valorBase100 || 2.5;
+    const valorEditInputEl = document.getElementById("editValorInput");
+    const novoValorEmReais = parseValorMonetario(valorEditInputEl ? valorEditInputEl.value : 0);
+    const baseMomento = venda.valorBaseMomento || state.valorBase100 || 2.5;
 
-  const descontosPorContaNovos = {};
-  let somaVbNovos = 0;
-  
-  novosItens.forEach(it => {
+    const descontosPorContaNovos = {};
+    let somaVbNovos = 0;
+    
+    novosItens.forEach(it => {
       somaVbNovos += (Number(it.vbucks) || 0);
       let cNome = it.contaEnvio || novaConta; 
       descontosPorContaNovos[cNome] = (descontosPorContaNovos[cNome] || 0) + (Number(it.vbucks) || 0);
-  });
+    });
 
-  const novoVbucks = somaVbNovos > 0 ? somaVbNovos : (typeof valorParaVBucks === 'function' ? valorParaVBucks(novoValorEmReais, baseMomento) : Math.round((novoValorEmReais / baseMomento) * 100));
+    const novoVbucks = somaVbNovos > 0 ? somaVbNovos : (typeof valorParaVBucks === 'function' ? valorParaVBucks(novoValorEmReais, baseMomento) : Math.round((novoValorEmReais / baseMomento) * 100));
 
-  if (somaVbNovos === 0) {
+    if (somaVbNovos === 0) {
       descontosPorContaNovos[novaConta] = novoVbucks;
-  }
+    }
 
-  if (!isAgendamento) {
+    if (!isAgendamento) {
       for (const [nC, vBReq] of Object.entries(descontosPorContaNovos)) {
-          let cObj = state.contas.find(c => c.nome === nC);
-          if (cObj) {
-              cObj.vbucks = Math.max(0, Number(cObj.vbucks) - vBReq);
-          }
+        let cObj = state.contas.find(c => c.nome === nC);
+        if (cObj) {
+          cObj.vbucks = Math.max(0, Number(cObj.vbucks) - vBReq);
+        }
       }
       
       if (state.reservas) {
-          let timersDaVenda = state.reservas.filter(r => r.vendaId === venda.id);
-          for (let idx = 0; idx < novosItens.length; idx++) {
-              if (timersDaVenda[idx]) {
-                  timersDaVenda[idx].conta = novosItens[idx].contaEnvio || novaConta;
-              }
+        let timersDaVenda = state.reservas.filter(r => r.vendaId === venda.id);
+        for (let idx = 0; idx < novosItens.length; idx++) {
+          if (timersDaVenda[idx]) {
+            timersDaVenda[idx].conta = novosItens[idx].contaEnvio || novaConta;
           }
-          timersDaVenda.forEach((t, idx) => {
-             if (idx >= novosItens.length) {
-                 t.conta = novaConta;
-             }
-          });
-      }
-  }
-
-  venda.conta = novaConta;
-  venda.cliente = cliente;
-  venda.nickCliente = nick;
-  venda.whatsapp = whatsapp;
-  venda.tiktok = tiktok;
-  venda.nickPresente = "";
-  venda.observacao = observacao;
-  venda.valor = Number(novoValorEmReais);
-  venda.vbucks = novoVbucks;
-  
-  if (novosItens.length > 0) {
-    venda.itens = novosItens;
-    venda.item = novosItens[0];
-    venda.quantidade = novosItens.length;
-  }
-
-  if (isAgendamento) {
-    const dataEnvioCrua = document.getElementById("editDataEnvioInput")?.value.trim();
-    if (dataEnvioCrua) {
-      const p = dataEnvioCrua.split("-");
-      if (p.length === 3) {
-        venda.dataEnvio = `${p[2]}/${p[1]}/${p[0]}`;
+        }
+        timersDaVenda.forEach((t, idx) => {
+          if (idx >= novosItens.length) {
+            t.conta = novaConta;
+          }
+        });
       }
     }
-  } else {
-    const novaData = document.getElementById("editDataInput")?.value.trim() || venda.data;
-    const novaHora = document.getElementById("editHoraInput")?.value.trim() || venda.hora || "—";
-    venda.data = novaData;
-    venda.hora = novaHora;
-    const sessaoVenda = (state.vendas || []).find(v => v.id === venda.id);
-    if (sessaoVenda) {
-      Object.assign(sessaoVenda, {
-        conta: novaConta, cliente, nickCliente: nick, whatsapp, tiktok,
-        observacao, data: novaData, hora: novaHora, valor: Number(novoValorEmReais),
-        vbucks: novoVbucks, itens: novosItens.length ? novosItens : sessaoVenda.itens,
-        item: novosItens.length ? novosItens[0] : sessaoVenda.item,
-        quantidade: novosItens.length ? novosItens.length : sessaoVenda.quantidade
-      });
-    }
-  }
 
-  const idDoCliente = venda.clienteId || venda.cliente;
-  if (typeof sincronizarDadosCliente === 'function') sincronizarDadosCliente(idDoCliente, whatsapp, tiktok);
-  if (typeof save === 'function') save();
-  fecharModalEdicao();
-  
-  if (isAgendamento && typeof renderizarAgendamentos === "function") {
-    renderizarAgendamentos();
-  } else if (typeof render === 'function') {
-    render();
-  }
-  
-  mostrarNotificacao(isAgendamento ? "Pré-venda atualizada com sucesso!" : "Alterações salvas com sucesso!", "sucesso");
+    venda.clienteId = clienteIdFinal;
+    venda.conta = novaConta;
+    venda.cliente = cliente;
+    venda.nickCliente = nick;
+    venda.whatsapp = whatsapp;
+    venda.tiktok = tiktok;
+    venda.nickPresente = "";
+    venda.observacao = observacao;
+    venda.valor = Number(novoValorEmReais);
+    venda.vbucks = novoVbucks;
+    
+    if (novosItens.length > 0) {
+      venda.itens = novosItens;
+      venda.item = novosItens[0];
+      venda.quantidade = novosItens.length;
+    }
+
+    if (!state.clientesInfo) state.clientesInfo = {};
+    if (isNovoCliente || !state.clientesInfo[clienteIdFinal]) {
+      state.clientesInfo[clienteIdFinal] = {
+        ...(state.clientesInfo[clienteIdFinal] || {}),
+        nome: cliente,
+        nick: nick,
+        whatsapp: whatsapp,
+        tiktok: tiktok
+      };
+    }
+
+    if (isAgendamento) {
+      const dataEnvioCrua = document.getElementById("editDataEnvioInput")?.value.trim();
+      if (dataEnvioCrua) {
+        const p = dataEnvioCrua.split("-");
+        if (p.length === 3) {
+          venda.dataEnvio = `${p[2]}/${p[1]}/${p[0]}`;
+        }
+      }
+    } else {
+      const novaData = document.getElementById("editDataInput")?.value.trim() || venda.data;
+      const novaHora = document.getElementById("editHoraInput")?.value.trim() || venda.hora || "—";
+      venda.data = novaData;
+      venda.hora = novaHora;
+      const sessaoVenda = (state.vendas || []).find(v => v.id === venda.id);
+      if (sessaoVenda) {
+        Object.assign(sessaoVenda, {
+          clienteId: clienteIdFinal,
+          conta: novaConta, cliente, nickCliente: nick, whatsapp, tiktok,
+          observacao, data: novaData, hora: novaHora, valor: Number(novoValorEmReais),
+          vbucks: novoVbucks, itens: novosItens.length ? novosItens : sessaoVenda.itens,
+          item: novosItens.length ? novosItens[0] : sessaoVenda.item,
+          quantidade: novosItens.length ? novosItens.length : sessaoVenda.quantidade
+        });
+      }
+    }
+
+    if (typeof sincronizarDadosCliente === 'function') sincronizarDadosCliente(clienteIdFinal, whatsapp, tiktok);
+    if (typeof save === 'function') save();
+    fecharModalEdicao();
+    
+    if (isAgendamento && typeof renderizarAgendamentos === "function") {
+      renderizarAgendamentos();
+    } else if (typeof render === 'function') {
+      render();
+    }
+    if (abaHistoricoAtiva === 'clientes' && typeof renderizarHistoricoClientesCompleto === 'function') {
+      renderizarHistoricoClientesCompleto();
+    }
+    
+    mostrarNotificacao(
+      isNovoCliente
+        ? `✅ Novo cliente "${cliente}" registrado e venda vinculada!`
+        : (isAgendamento ? "Pré-venda atualizada com sucesso!" : "Alterações salvas com sucesso!"),
+      "sucesso"
+    );
+  });
 }
 
 function fecharModalEdicao() {
