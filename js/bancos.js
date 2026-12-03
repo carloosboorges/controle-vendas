@@ -4,16 +4,16 @@
 
 let bancoEmEdicaoId = null;
 
-// Descobre a data/hora exata em que o banco foi criado (usa criadoEmMs ou extrai do id 'banco-TIMESTAMP')
+// Descobre a data/hora de início de contagem de cada banco
 function obterDataInicioBanco(banco, dataInicioGlobal) {
-    let criadoMs = Number(banco?.criadoEmMs) || 0;
-    if (!criadoMs && banco?.id && String(banco.id).startsWith("banco-")) {
+    let inicioMs = Number(banco?.dataInicioMs || banco?.criadoEmMs) || 0;
+    if (!inicioMs && banco?.id && String(banco.id).startsWith("banco-")) {
         const extraido = Number(String(banco.id).replace("banco-", ""));
         if (!Number.isNaN(extraido) && extraido > 1700000000000) {
-            criadoMs = extraido;
+            inicioMs = extraido;
         }
     }
-    return Math.max(Number(dataInicioGlobal) || 0, criadoMs);
+    return Math.max(Number(dataInicioGlobal) || 0, inicioMs);
 }
 
 // Mantém o fechamento de caixa original do modal da Sessão Atual
@@ -49,11 +49,10 @@ function calcularEstatisticasBancos() {
     const stats = {};
     const bancoInicioMap = {};
 
-    // 🚀 FORÇA O INÍCIO DO CAIXA PARA ONTEM (Ignora as vendas de semanas atrás)
     if (!state.configBancos || !state.configBancos.foiResetadoParaOntem) {
         const ontem = new Date();
         ontem.setDate(ontem.getDate() - 1);
-        ontem.setHours(0, 0, 0, 0); // Começa a contar de ontem meia-noite
+        ontem.setHours(0, 0, 0, 0);
         state.configBancos = { 
             dataInicio: ontem.getTime(),
             foiResetadoParaOntem: true 
@@ -71,12 +70,10 @@ function calcularEstatisticasBancos() {
 
     const historico = state.historicoVendas || [];
     
-    // Puxa as datas dos calendários nativos do sistema
     const diaParaFiltrar = typeof diaFiltroSelecionado !== 'undefined' && diaFiltroSelecionado ? diaFiltroSelecionado : (typeof obterDataHojeFormatada === 'function' ? obterDataHojeFormatada() : new Date().toLocaleDateString('pt-BR'));
     const mesLocal = typeof mesFiltroSelecionado !== 'undefined' && mesFiltroSelecionado ? mesFiltroSelecionado : `${String(new Date().getMonth() + 1).padStart(2, "0")}/${new Date().getFullYear()}`;
     const [selM, selA] = mesLocal.split("/").map(Number);
 
-    // Calcula a semana exata (Segunda a Domingo) do dia selecionado
     let refDate = new Date();
     const partesDia = diaParaFiltrar.split("/");
     if (partesDia.length === 3) {
@@ -106,7 +103,6 @@ function calcularEstatisticasBancos() {
 
     historico.forEach(v => {
         const vendaMs = Number(v.criadoEmMs) || 0;
-        // 🚀 IGNORA TODAS AS VENDAS FEITAS ANTES DA DATA DE RESET GLOBAL!
         if (vendaMs < dataInicioTracking) return;
 
         const valor = Number(v.valor || 0);
@@ -117,7 +113,6 @@ function calcularEstatisticasBancos() {
                 const cNome = item.contaEnvio || v.conta;
                 const bId = contaBancoMap[cNome] || "sem-banco";
 
-                // 🚀 IGNORA VENDAS ANTERIORES À DATA DE CRIAÇÃO DESTE BANCO
                 const inicioBanco = bancoInicioMap[bId] ?? dataInicioTracking;
                 if (vendaMs < inicioBanco) return;
                 
@@ -133,7 +128,6 @@ function calcularEstatisticasBancos() {
         } else {
             const bId = contaBancoMap[v.conta] || "sem-banco";
 
-            // 🚀 IGNORA VENDAS ANTERIORES À DATA DE CRIAÇÃO DESTE BANCO
             const inicioBanco = bancoInicioMap[bId] ?? dataInicioTracking;
             if (vendaMs < inicioBanco) return;
 
@@ -147,8 +141,6 @@ function calcularEstatisticasBancos() {
 function atribuirValorStats(stats, bId, valor, dataVenda, diaParaFiltrar, selM, selA, semInicio, semFim, chaveData) {
     if (!stats[bId]) stats[bId] = { dia: 0, semana: 0, mes: 0, total: 0 };
     
-    stats[bId].total += valor;
-
     if (dataVenda === diaParaFiltrar) {
         stats[bId].dia += valor;
     }
@@ -162,10 +154,32 @@ function atribuirValorStats(stats, bId, valor, dataVenda, diaParaFiltrar, selM, 
 
     if (d.getMonth() + 1 === selM && d.getFullYear() === selA) {
         stats[bId].mes += valor;
+        stats[bId].total += valor;
     }
 }
 
-// 🚀 BOTÃO MANUAL DE ZERAR CAIXA DISPONÍVEL NOVAMENTE
+// 🚀 ZERAR CONTAGEM INDIVIDUAL DE UM BANCO (MANTENDO AS VENDAS DE HOJE)
+window.resetarBancoIndividual = function(id) {
+    const banco = (state.bancos || []).find(b => b.id === id);
+    if (!banco) return;
+
+    if (typeof abrirModalConfirmacao === 'function') {
+        abrirModalConfirmacao(
+            `🔄 Zerar Histórico de "${banco.nome}"`,
+            `Deseja ignorar vendas antigas neste banco e contar apenas a partir de HOJE (00:00)?\n\nAs vendas feitas hoje neste banco serão mantidas e o histórico geral de vendas não será apagado.`,
+            () => {
+                const hoje = new Date();
+                hoje.setHours(0, 0, 0, 0);
+                banco.dataInicioMs = hoje.getTime();
+                if (typeof save === 'function') save();
+                renderizarAbaBancos();
+                if (typeof mostrarNotificacao === 'function') mostrarNotificacao(`"${banco.nome}" atualizado para contar a partir de hoje!`, "sucesso");
+            }
+        );
+    }
+};
+
+// 🚀 BOTÃO MANUAL DE ZERAR CAIXA GLOBAL
 window.resetarSaldosBancos = function() {
     if (typeof abrirModalConfirmacao === 'function') {
         abrirModalConfirmacao(
@@ -252,6 +266,7 @@ function renderizarAbaBancos() {
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; flex-wrap: wrap; gap: 10px;">
                         <span style="color: #fff; font-weight: 900; font-size: 18px;">🏦 ${nomeBancoSeguro}</span>
                         <div style="display: flex; gap: 8px;">
+                            <button type="button" onclick="window.resetarBancoIndividual('${b.id}')" class="btn-gray" style="padding: 6px 14px; font-size: 11px; font-weight: bold; cursor: pointer; border-radius: 8px;">🔄 Zerar</button>
                             <button type="button" onclick="abrirModalEditarBanco('${b.id}')" class="btn-gray" style="padding: 6px 14px; font-size: 11px; font-weight: bold; cursor: pointer; border-radius: 8px;">✏️ Editar</button>
                             <button type="button" onclick="abrirModalExcluirBanco('${b.id}')" class="btn-danger" style="padding: 6px 14px; font-size: 11px; font-weight: bold; cursor: pointer; border-radius: 8px;">🗑️ Excluir</button>
                         </div>
@@ -327,7 +342,8 @@ function adicionarBancoAction() {
     state.bancos.push({
         id: 'banco-' + agora,
         nome: nome,
-        criadoEmMs: agora
+        criadoEmMs: agora,
+        dataInicioMs: agora
     });
 
     input.value = "";
