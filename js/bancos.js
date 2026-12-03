@@ -4,6 +4,18 @@
 
 let bancoEmEdicaoId = null;
 
+// Descobre a data/hora exata em que o banco foi criado (usa criadoEmMs ou extrai do id 'banco-TIMESTAMP')
+function obterDataInicioBanco(banco, dataInicioGlobal) {
+    let criadoMs = Number(banco?.criadoEmMs) || 0;
+    if (!criadoMs && banco?.id && String(banco.id).startsWith("banco-")) {
+        const extraido = Number(String(banco.id).replace("banco-", ""));
+        if (!Number.isNaN(extraido) && extraido > 1700000000000) {
+            criadoMs = extraido;
+        }
+    }
+    return Math.max(Number(dataInicioGlobal) || 0, criadoMs);
+}
+
 // Mantém o fechamento de caixa original do modal da Sessão Atual
 function saldoPorBanco() {
   const saldoBancos = {};
@@ -35,10 +47,7 @@ function saldoPorBanco() {
 // 🚀 MOTOR DE ESTATÍSTICAS FINANCEIRAS POR BANCO
 function calcularEstatisticasBancos() {
     const stats = {};
-    (state.bancos || []).forEach(b => {
-        stats[b.id] = { dia: 0, semana: 0, mes: 0, total: 0 };
-    });
-    stats["sem-banco"] = { dia: 0, semana: 0, mes: 0, total: 0 };
+    const bancoInicioMap = {};
 
     // 🚀 FORÇA O INÍCIO DO CAIXA PARA ONTEM (Ignora as vendas de semanas atrás)
     if (!state.configBancos || !state.configBancos.foiResetadoParaOntem) {
@@ -52,6 +61,13 @@ function calcularEstatisticasBancos() {
         if (typeof save === 'function') save();
     }
     const dataInicioTracking = state.configBancos.dataInicio;
+
+    (state.bancos || []).forEach(b => {
+        stats[b.id] = { dia: 0, semana: 0, mes: 0, total: 0 };
+        bancoInicioMap[b.id] = obterDataInicioBanco(b, dataInicioTracking);
+    });
+    stats["sem-banco"] = { dia: 0, semana: 0, mes: 0, total: 0 };
+    bancoInicioMap["sem-banco"] = dataInicioTracking;
 
     const historico = state.historicoVendas || [];
     
@@ -89,8 +105,9 @@ function calcularEstatisticasBancos() {
     });
 
     historico.forEach(v => {
-        // 🚀 IGNORA TODAS AS VENDAS FEITAS ANTES DA DATA DE RESET!
-        if ((v.criadoEmMs || 0) < dataInicioTracking) return;
+        const vendaMs = Number(v.criadoEmMs) || 0;
+        // 🚀 IGNORA TODAS AS VENDAS FEITAS ANTES DA DATA DE RESET GLOBAL!
+        if (vendaMs < dataInicioTracking) return;
 
         const valor = Number(v.valor || 0);
         
@@ -99,6 +116,10 @@ function calcularEstatisticasBancos() {
             v.itens.forEach(item => {
                 const cNome = item.contaEnvio || v.conta;
                 const bId = contaBancoMap[cNome] || "sem-banco";
+
+                // 🚀 IGNORA VENDAS ANTERIORES À DATA DE CRIAÇÃO DESTE BANCO
+                const inicioBanco = bancoInicioMap[bId] ?? dataInicioTracking;
+                if (vendaMs < inicioBanco) return;
                 
                 let valorItem = 0;
                 if (Number(item.vbucks) > 0 && vbTotalItens > 0) {
@@ -111,6 +132,11 @@ function calcularEstatisticasBancos() {
             });
         } else {
             const bId = contaBancoMap[v.conta] || "sem-banco";
+
+            // 🚀 IGNORA VENDAS ANTERIORES À DATA DE CRIAÇÃO DESTE BANCO
+            const inicioBanco = bancoInicioMap[bId] ?? dataInicioTracking;
+            if (vendaMs < inicioBanco) return;
+
             atribuirValorStats(stats, bId, valor, v.data, diaParaFiltrar, selM, selA, semInicio, semFim, chaveData);
         }
     });
@@ -121,6 +147,8 @@ function calcularEstatisticasBancos() {
 function atribuirValorStats(stats, bId, valor, dataVenda, diaParaFiltrar, selM, selA, semInicio, semFim, chaveData) {
     if (!stats[bId]) stats[bId] = { dia: 0, semana: 0, mes: 0, total: 0 };
     
+    stats[bId].total += valor;
+
     if (dataVenda === diaParaFiltrar) {
         stats[bId].dia += valor;
     }
@@ -134,7 +162,6 @@ function atribuirValorStats(stats, bId, valor, dataVenda, diaParaFiltrar, selM, 
 
     if (d.getMonth() + 1 === selM && d.getFullYear() === selA) {
         stats[bId].mes += valor;
-        stats[bId].total += valor; // O "Total Acumulado" espelha o mês selecionado no calendário
     }
 }
 
@@ -296,9 +323,11 @@ function adicionarBancoAction() {
     }
 
     if (!state.bancos) state.bancos = [];
+    const agora = Date.now();
     state.bancos.push({
-        id: 'banco-' + Date.now(),
-        nome: nome
+        id: 'banco-' + agora,
+        nome: nome,
+        criadoEmMs: agora
     });
 
     input.value = "";
