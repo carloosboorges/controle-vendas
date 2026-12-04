@@ -4,41 +4,126 @@
 
 let bancoEmEdicaoId = null;
 
-// Descobre a data/hora de início de contagem de cada banco
-function obterDataInicioBanco(banco, dataInicioGlobal) {
-    let inicioMs = Number(banco?.dataInicioMs || banco?.criadoEmMs) || 0;
-    if (!inicioMs && banco?.id && String(banco.id).startsWith("banco-")) {
-        const extraido = Number(String(banco.id).replace("banco-", ""));
-        if (!Number.isNaN(extraido) && extraido > 1700000000000) {
-            inicioMs = extraido;
-        }
-    }
-    return Math.max(Number(dataInicioGlobal) || 0, inicioMs);
+function obterMesAtualFormatado() {
+    const d = new Date();
+    return `${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
 }
 
-// Mantém o fechamento de caixa original do modal da Sessão Atual
+function obterDiaAtualFormatado() {
+    if (typeof obterDataHojeFormatada === 'function') return obterDataHojeFormatada();
+    return new Date().toLocaleDateString('pt-BR');
+}
+
+// Descobre a data de criação do banco (para nunca puxar vendas de antes do banco existir)
+function obterDataCriacaoBanco(banco) {
+    if (!banco) return 0;
+
+    if (banco.criadoEmMs === undefined && Number(banco.dataInicioMs) > 0) {
+        banco.criadoEmMs = Number(banco.dataInicioMs);
+        if (typeof save === 'function') save();
+    }
+
+    let criadoMs = Number(banco.criadoEmMs) || 0;
+    if (!criadoMs && banco.id && String(banco.id).startsWith("banco-")) {
+        const extraido = Number(String(banco.id).replace("banco-", ""));
+        if (!Number.isNaN(extraido) && extraido > 1700000000000) {
+            criadoMs = extraido;
+        }
+    }
+    return criadoMs;
+}
+
+// 🚀 CONGELA O BANCO ATUAL NAS VENDAS ANTIGAS (para trocas futuras de conta nunca alterarem o passado)
+function congelarBancosNasVendasAntigas() {
+    if (!state || !state.contas) return;
+
+    const contaBancoMap = {};
+    (state.contas || []).forEach(c => {
+        contaBancoMap[c.nome] = c.bancoId || "";
+    });
+
+    let alterou = false;
+    const congelarLista = (lista) => {
+        if (!Array.isArray(lista)) return;
+        lista.forEach(v => {
+            if (v.bancoId === undefined) {
+                v.bancoId = contaBancoMap[v.conta] || "";
+                alterou = true;
+            }
+            if (Array.isArray(v.itens)) {
+                v.itens.forEach(item => {
+                    if (item.bancoId === undefined) {
+                        const cNome = item.contaEnvio || v.conta;
+                        item.bancoId = contaBancoMap[cNome] || v.bancoId || "";
+                        alterou = true;
+                    }
+                });
+            }
+        });
+    };
+
+    congelarLista(state.historicoVendas);
+    congelarLista(state.vendas);
+
+    if (alterou && typeof save === 'function') {
+        save();
+    }
+}
+
+// Mantém o fechamento de caixa original do modal da Sessão Atual (respeitando o banco carimbado na venda)
 function saldoPorBanco() {
   const saldoBancos = {};
-  const totaisPorConta = typeof totais === 'function' ? totais() : {}; 
-  
+  const contaBancoMap = {};
+  const contaValoresPorBanco = {};
+
   (state?.bancos || []).forEach(b => {
     saldoBancos[b.id] = { nome: b.nome, valor: 0, contas: [] };
+    contaValoresPorBanco[b.id] = {};
   });
 
-  (state?.contas || []).forEach(conta => {
-    const valorNaConta = totaisPorConta[conta.nome] || 0;
-    const idDoBanco = conta.bancoId || "banco-sem-categoria";
-    
-    if (!saldoBancos[idDoBanco]) {
-        saldoBancos[idDoBanco] = { nome: "⚠️ Sem Banco Definido", valor: 0, contas: [] };
+  (state?.contas || []).forEach(c => {
+    contaBancoMap[c.nome] = c.bancoId || "banco-sem-categoria";
+  });
+
+  const registrarValor = (idDoBanco, nomeConta, val) => {
+    const bId = idDoBanco || "banco-sem-categoria";
+    if (!saldoBancos[bId]) {
+      saldoBancos[bId] = { nome: "⚠️ Sem Banco Definido", valor: 0, contas: [] };
+      contaValoresPorBanco[bId] = {};
     }
-    
-    saldoBancos[idDoBanco].valor += valorNaConta;
-    
-    if(valorNaConta > 0) {
-        const formatoDinheiro = typeof money === 'function' ? money(valorNaConta) : `R$ ${valorNaConta.toFixed(2)}`;
-        saldoBancos[idDoBanco].contas.push(`${conta.nome} (${formatoDinheiro})`);
+    saldoBancos[bId].valor += val;
+    contaValoresPorBanco[bId][nomeConta] = (contaValoresPorBanco[bId][nomeConta] || 0) + val;
+  };
+
+  (state?.vendas || []).forEach(v => {
+    const valor = Number(v.valor || 0);
+    if (v.itens && v.itens.length > 0) {
+      const vbTotal = v.itens.reduce((acc, it) => acc + (Number(it.vbucks) || 0), 0);
+      v.itens.forEach(item => {
+        const cNome = item.contaEnvio || v.conta;
+        const bId = item.bancoId || v.bancoId || contaBancoMap[cNome] || "banco-sem-categoria";
+        let valorItem = 0;
+        if (Number(item.vbucks) > 0 && vbTotal > 0) {
+          valorItem = (Number(item.vbucks) / vbTotal) * valor;
+        } else {
+          valorItem = valor / v.itens.length;
+        }
+        registrarValor(bId, cNome, valorItem);
+      });
+    } else {
+      const bId = v.bancoId || contaBancoMap[v.conta] || "banco-sem-categoria";
+      registrarValor(bId, v.conta, valor);
     }
+  });
+
+  Object.keys(saldoBancos).forEach(bId => {
+    const mapaContas = contaValoresPorBanco[bId] || {};
+    Object.entries(mapaContas).forEach(([nomeConta, val]) => {
+      if (val > 0) {
+        const formatoDinheiro = typeof money === 'function' ? money(val) : `R$ ${val.toFixed(2)}`;
+        saldoBancos[bId].contas.push(`${nomeConta} (${formatoDinheiro})`);
+      }
+    });
   });
 
   return saldoBancos;
@@ -46,32 +131,32 @@ function saldoPorBanco() {
 
 // 🚀 MOTOR DE ESTATÍSTICAS FINANCEIRAS POR BANCO
 function calcularEstatisticasBancos() {
-    const stats = {};
-    const bancoInicioMap = {};
+    congelarBancosNasVendasAntigas();
 
-    if (!state.configBancos || !state.configBancos.foiResetadoParaOntem) {
-        const ontem = new Date();
-        ontem.setDate(ontem.getDate() - 1);
-        ontem.setHours(0, 0, 0, 0);
-        state.configBancos = { 
-            dataInicio: ontem.getTime(),
-            foiResetadoParaOntem: true 
-        };
+    const stats = {};
+    const bancoCriacaoMap = {};
+    const bancoObjMap = {};
+
+    if (state.configBancos && state.configBancos.foiResetadoParaOntem) {
+        state.configBancos.dataInicio = 0;
+        delete state.configBancos.foiResetadoParaOntem;
         if (typeof save === 'function') save();
     }
-    const dataInicioTracking = state.configBancos.dataInicio;
+
+    const resetsGlobaisPorMes = state.configBancos?.resetsPorMes || {};
 
     (state.bancos || []).forEach(b => {
         stats[b.id] = { dia: 0, semana: 0, mes: 0, total: 0 };
-        bancoInicioMap[b.id] = obterDataInicioBanco(b, dataInicioTracking);
+        bancoCriacaoMap[b.id] = obterDataCriacaoBanco(b);
+        bancoObjMap[b.id] = b;
     });
     stats["sem-banco"] = { dia: 0, semana: 0, mes: 0, total: 0 };
-    bancoInicioMap["sem-banco"] = dataInicioTracking;
+    bancoCriacaoMap["sem-banco"] = 0;
 
     const historico = state.historicoVendas || [];
     
-    const diaParaFiltrar = typeof diaFiltroSelecionado !== 'undefined' && diaFiltroSelecionado ? diaFiltroSelecionado : (typeof obterDataHojeFormatada === 'function' ? obterDataHojeFormatada() : new Date().toLocaleDateString('pt-BR'));
-    const mesLocal = typeof mesFiltroSelecionado !== 'undefined' && mesFiltroSelecionado ? mesFiltroSelecionado : `${String(new Date().getMonth() + 1).padStart(2, "0")}/${new Date().getFullYear()}`;
+    const diaParaFiltrar = typeof diaFiltroSelecionado !== 'undefined' && diaFiltroSelecionado ? diaFiltroSelecionado : obterDiaAtualFormatado();
+    const mesLocal = typeof mesFiltroSelecionado !== 'undefined' && mesFiltroSelecionado ? mesFiltroSelecionado : obterMesAtualFormatado();
     const [selM, selA] = mesLocal.split("/").map(Number);
 
     let refDate = new Date();
@@ -101,20 +186,28 @@ function calcularEstatisticasBancos() {
         contaBancoMap[c.nome] = c.bancoId || "sem-banco";
     });
 
+    const verificarResetDoMes = (bId, dataVenda, vendaMs) => {
+        const d = chaveData(dataVenda);
+        if (!d) return true;
+        const mesDaVenda = `${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
+        const resetIndividualMes = Number(bancoObjMap[bId]?.resetsPorMes?.[mesDaVenda]) || 0;
+        const resetGlobalMes = Number(resetsGlobaisPorMes[mesDaVenda]) || 0;
+        const corteMes = Math.max(resetIndividualMes, resetGlobalMes);
+        return !(corteMes > 0 && vendaMs < corteMes);
+    };
+
     historico.forEach(v => {
         const vendaMs = Number(v.criadoEmMs) || 0;
-        if (vendaMs < dataInicioTracking) return;
-
         const valor = Number(v.valor || 0);
         
         if (v.itens && v.itens.length > 0) {
             const vbTotalItens = v.itens.reduce((sum, item) => sum + (Number(item.vbucks) || 0), 0);
             v.itens.forEach(item => {
                 const cNome = item.contaEnvio || v.conta;
-                const bId = contaBancoMap[cNome] || "sem-banco";
+                const bId = item.bancoId || v.bancoId || contaBancoMap[cNome] || "sem-banco";
 
-                const inicioBanco = bancoInicioMap[bId] ?? dataInicioTracking;
-                if (vendaMs < inicioBanco) return;
+                const criacaoBanco = bancoCriacaoMap[bId] ?? 0;
+                if (criacaoBanco > 0 && vendaMs < criacaoBanco) return;
                 
                 let valorItem = 0;
                 if (Number(item.vbucks) > 0 && vbTotalItens > 0) {
@@ -122,25 +215,32 @@ function calcularEstatisticasBancos() {
                 } else if (Number(item.vbucks) === 0 && v.itens.length > 0) {
                     valorItem = valor / v.itens.length;
                 }
-                
-                atribuirValorStats(stats, bId, valorItem, v.data, diaParaFiltrar, selM, selA, semInicio, semFim, chaveData);
+
+                const contarNosPeriodos = verificarResetDoMes(bId, v.data, vendaMs);
+                atribuirValorStats(stats, bId, valorItem, v.data, diaParaFiltrar, selM, selA, semInicio, semFim, chaveData, contarNosPeriodos);
             });
         } else {
-            const bId = contaBancoMap[v.conta] || "sem-banco";
+            const bId = v.bancoId || contaBancoMap[v.conta] || "sem-banco";
 
-            const inicioBanco = bancoInicioMap[bId] ?? dataInicioTracking;
-            if (vendaMs < inicioBanco) return;
+            const criacaoBanco = bancoCriacaoMap[bId] ?? 0;
+            if (criacaoBanco > 0 && vendaMs < criacaoBanco) return;
 
-            atribuirValorStats(stats, bId, valor, v.data, diaParaFiltrar, selM, selA, semInicio, semFim, chaveData);
+            const contarNosPeriodos = verificarResetDoMes(bId, v.data, vendaMs);
+            atribuirValorStats(stats, bId, valor, v.data, diaParaFiltrar, selM, selA, semInicio, semFim, chaveData, contarNosPeriodos);
         }
     });
 
     return stats;
 }
 
-function atribuirValorStats(stats, bId, valor, dataVenda, diaParaFiltrar, selM, selA, semInicio, semFim, chaveData) {
+function atribuirValorStats(stats, bId, valor, dataVenda, diaParaFiltrar, selM, selA, semInicio, semFim, chaveData, contarNosPeriodos) {
     if (!stats[bId]) stats[bId] = { dia: 0, semana: 0, mes: 0, total: 0 };
     
+    // 💰 Total Acumulado NUNCA zera com o botão "Zerar"
+    stats[bId].total += valor;
+
+    if (!contarNosPeriodos) return;
+
     if (dataVenda === diaParaFiltrar) {
         stats[bId].dia += valor;
     }
@@ -154,44 +254,49 @@ function atribuirValorStats(stats, bId, valor, dataVenda, diaParaFiltrar, selM, 
 
     if (d.getMonth() + 1 === selM && d.getFullYear() === selA) {
         stats[bId].mes += valor;
-        stats[bId].total += valor;
     }
 }
 
-// 🚀 ZERAR CONTAGEM INDIVIDUAL DE UM BANCO (MANTENDO AS VENDAS DE HOJE)
+// 🚀 ZERAR APENAS O MÊS ATUAL DE UM BANCO (MESES PASSADOS E TOTAL ACUMULADO FICAM INTACTOS)
 window.resetarBancoIndividual = function(id) {
     const banco = (state.bancos || []).find(b => b.id === id);
     if (!banco) return;
 
+    const mesAtual = obterMesAtualFormatado();
+
     if (typeof abrirModalConfirmacao === 'function') {
         abrirModalConfirmacao(
-            `🔄 Zerar Histórico de "${banco.nome}"`,
-            `Deseja ignorar vendas antigas neste banco e contar apenas a partir de HOJE (00:00)?\n\nAs vendas feitas hoje neste banco serão mantidas e o histórico geral de vendas não será apagado.`,
+            `🔄 Zerar Mês Atual de "${banco.nome}"`,
+            `Isso vai zerar Dia, Esta Semana e o Mês Atual (${mesAtual}) de "${banco.nome}" a partir de AGORA.\n\nMeses anteriores (no filtro), o Total Acumulado e o histórico de vendas NÃO serão apagados.\n\nDeseja continuar?`,
             () => {
-                const hoje = new Date();
-                hoje.setHours(0, 0, 0, 0);
-                banco.dataInicioMs = hoje.getTime();
+                if (banco.criadoEmMs === undefined) {
+                    banco.criadoEmMs = obterDataCriacaoBanco(banco);
+                }
+                if (!banco.resetsPorMes) banco.resetsPorMes = {};
+                banco.resetsPorMes[mesAtual] = Date.now();
                 if (typeof save === 'function') save();
                 renderizarAbaBancos();
-                if (typeof mostrarNotificacao === 'function') mostrarNotificacao(`"${banco.nome}" atualizado para contar a partir de hoje!`, "sucesso");
+                if (typeof mostrarNotificacao === 'function') mostrarNotificacao(`Mês ${mesAtual} de "${banco.nome}" zerado!`, "sucesso");
             }
         );
     }
 };
 
-// 🚀 BOTÃO MANUAL DE ZERAR CAIXA GLOBAL
+// 🚀 ZERAR APENAS O MÊS ATUAL DE TODOS OS BANCOS (MESES PASSADOS E TOTAL ACUMULADO FICAM INTACTOS)
 window.resetarSaldosBancos = function() {
+    const mesAtual = obterMesAtualFormatado();
+
     if (typeof abrirModalConfirmacao === 'function') {
         abrirModalConfirmacao(
-            "🔄 Zerar Saldos dos Bancos",
-            "Isso fará com que as estatísticas de TODOS os bancos comecem a contar do zero a partir de agora.\n\nFique tranquilo: O seu histórico principal de vendas na aba 'Vendas' NÃO será apagado, apenas este contador financeiro será reiniciado.\n\nTem certeza?",
+            `🔄 Zerar Mês Atual (${mesAtual})`,
+            `Isso fará com que Dia, Esta Semana e o Mês Atual (${mesAtual}) de TODOS os bancos comecem do zero a partir de agora.\n\nMeses anteriores, o Total Acumulado e o histórico principal de vendas NÃO serão apagados.\n\nTem certeza?`,
             () => {
                 if (!state.configBancos) state.configBancos = {};
-                state.configBancos.dataInicio = Date.now();
-                state.configBancos.foiResetadoParaOntem = true;
+                if (!state.configBancos.resetsPorMes) state.configBancos.resetsPorMes = {};
+                state.configBancos.resetsPorMes[mesAtual] = Date.now();
                 if (typeof save === 'function') save();
                 renderizarAbaBancos();
-                if (typeof mostrarNotificacao === 'function') mostrarNotificacao("Saldos zerados! Contando a partir de agora.", "sucesso");
+                if (typeof mostrarNotificacao === 'function') mostrarNotificacao(`Mês ${mesAtual} zerado em todos os bancos!`, "sucesso");
             }
         );
     }
@@ -228,10 +333,9 @@ function renderizarAbaBancos() {
     if (!container) return;
 
     const stats = calcularEstatisticasBancos();
-    const agoraData = new Date();
     
-    const diaParaFiltrar = typeof diaFiltroSelecionado !== 'undefined' && diaFiltroSelecionado ? diaFiltroSelecionado : (typeof obterDataHojeFormatada === 'function' ? obterDataHojeFormatada() : new Date().toLocaleDateString('pt-BR'));
-    const mesLocal = typeof mesFiltroSelecionado !== 'undefined' && mesFiltroSelecionado ? mesFiltroSelecionado : `${String(agoraData.getMonth() + 1).padStart(2, "0")}/${agoraData.getFullYear()}`;
+    const diaParaFiltrar = typeof diaFiltroSelecionado !== 'undefined' && diaFiltroSelecionado ? diaFiltroSelecionado : obterDiaAtualFormatado();
+    const mesLocal = typeof mesFiltroSelecionado !== 'undefined' && mesFiltroSelecionado ? mesFiltroSelecionado : obterMesAtualFormatado();
 
     let html = `
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; border-bottom: 1px dashed rgba(255,255,255,0.1); padding-bottom: 15px; flex-wrap: wrap; gap: 10px;">
@@ -262,17 +366,17 @@ function renderizarAbaBancos() {
             const nomeBancoSeguro = typeof esc === 'function' ? esc(b.nome) : b.nome;
             
             html += `
-                <div style="background: rgba(0,0,0,0.3); padding: 20px; border-radius: 12px; border-left: 4px solid var(--accent); margin-bottom: 25px; box-shadow: 0 4px 15px rgba(0,0,0,0.15);">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; flex-wrap: wrap; gap: 10px;">
+                <div style="background: rgba(0,0,0,0.3); padding: 18px 20px; border-radius: 12px; border-left: 4px solid var(--accent); margin-bottom: 20px; box-shadow: 0 4px 15px rgba(0,0,0,0.15);">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 10px;">
                         <span style="color: #fff; font-weight: 900; font-size: 18px;">🏦 ${nomeBancoSeguro}</span>
-                        <div style="display: flex; gap: 8px;">
+                        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                             <button type="button" onclick="window.resetarBancoIndividual('${b.id}')" class="btn-gray" style="padding: 6px 14px; font-size: 11px; font-weight: bold; cursor: pointer; border-radius: 8px;">🔄 Zerar</button>
                             <button type="button" onclick="abrirModalEditarBanco('${b.id}')" class="btn-gray" style="padding: 6px 14px; font-size: 11px; font-weight: bold; cursor: pointer; border-radius: 8px;">✏️ Editar</button>
                             <button type="button" onclick="abrirModalExcluirBanco('${b.id}')" class="btn-danger" style="padding: 6px 14px; font-size: 11px; font-weight: bold; cursor: pointer; border-radius: 8px;">🗑️ Excluir</button>
                         </div>
                     </div>
                     
-                    <div class="history-periods" style="margin-top: 10px;">
+                    <div class="history-periods" style="margin-top: 8px; align-items: center;">
                         <div class="period-card" style="background: rgba(255,255,255,0.03);">
                             <span>📅 Dia (${diaParaFiltrar})</span>
                             <strong id="banco_dia_${b.id}" style="color: ${s.dia > 0 ? 'var(--green)' : '#fff'};">${money(s.dia)}</strong>
@@ -281,8 +385,8 @@ function renderizarAbaBancos() {
                             <span>📅 Esta Semana</span>
                             <strong id="banco_sem_${b.id}" style="color: ${s.semana > 0 ? 'var(--green)' : '#fff'};">${money(s.semana)}</strong>
                         </div>
-                        <div class="period-card" style="background: rgba(255,255,255,0.03);">
-                            <span>🗓️ Mês (${mesLocal})</span>
+                        <div class="period-card" style="background: rgba(0, 230, 118, 0.06); border: 1px solid rgba(0, 230, 118, 0.4);">
+                            <span style="color: #80ffb7;">🗓️ Mês (${mesLocal})</span>
                             <strong id="banco_mes_${b.id}" style="color: ${s.mes > 0 ? 'var(--green)' : '#fff'};">${money(s.mes)}</strong>
                         </div>
                         <div class="period-card profit-card">
@@ -343,7 +447,7 @@ function adicionarBancoAction() {
         id: 'banco-' + agora,
         nome: nome,
         criadoEmMs: agora,
-        dataInicioMs: agora
+        resetsPorMes: {}
     });
 
     input.value = "";
@@ -525,11 +629,40 @@ function fecharModalFecharCaixaBancos() {
     if (modal) modal.style.display = "none";
 }
 
-let lastBancosState = { calAberto: false, mesAberto: false, diaFiltro: '', mesFiltro: '' };
+let lastBancosState = {
+    calAberto: false,
+    mesAberto: false,
+    diaFiltro: '',
+    mesFiltro: '',
+    diaSistema: obterDiaAtualFormatado(),
+    mesSistema: obterMesAtualFormatado()
+};
 
-// 🚀 O OLHEIRO INVISÍVEL
+// 🚀 O OLHEIRO INVISÍVEL (com virada automática à meia-noite e virada de mês)
 setInterval(() => {
-    if (typeof state === 'undefined' || !state || typeof abaHistoricoAtiva === 'undefined' || abaHistoricoAtiva !== 'bancos') return;
+    if (typeof state === 'undefined' || !state) return;
+
+    const diaSistemaAtual = obterDiaAtualFormatado();
+    const mesSistemaAtual = obterMesAtualFormatado();
+
+    // Detecta virada de dia / virada de mês à 00:00 automaticamente
+    if (lastBancosState.diaSistema !== diaSistemaAtual || lastBancosState.mesSistema !== mesSistemaAtual) {
+        if (typeof diaFiltroSelecionado !== 'undefined' && diaFiltroSelecionado === lastBancosState.diaSistema) {
+            diaFiltroSelecionado = diaSistemaAtual;
+        }
+        if (typeof mesFiltroSelecionado !== 'undefined' && mesFiltroSelecionado === lastBancosState.mesSistema) {
+            mesFiltroSelecionado = mesSistemaAtual;
+        }
+        lastBancosState.diaSistema = diaSistemaAtual;
+        lastBancosState.mesSistema = mesSistemaAtual;
+
+        if (typeof abaHistoricoAtiva !== 'undefined' && abaHistoricoAtiva === 'bancos') {
+            renderizarAbaBancos();
+            return;
+        }
+    }
+
+    if (typeof abaHistoricoAtiva === 'undefined' || abaHistoricoAtiva !== 'bancos') return;
     
     const currentCalAberto = typeof calPopoverAberto !== 'undefined' ? calPopoverAberto : false;
     const currentMesAberto = typeof mesPopoverAberto !== 'undefined' ? mesPopoverAberto : false;
@@ -541,7 +674,10 @@ setInterval(() => {
         lastBancosState.diaFiltro !== currentDiaFiltro ||
         lastBancosState.mesFiltro !== currentMesFiltro) {
         
-        lastBancosState = { calAberto: currentCalAberto, mesAberto: currentMesAberto, diaFiltro: currentDiaFiltro, mesFiltro: currentMesFiltro };
+        lastBancosState.calAberto = currentCalAberto;
+        lastBancosState.mesAberto = currentMesAberto;
+        lastBancosState.diaFiltro = currentDiaFiltro;
+        lastBancosState.mesFiltro = currentMesFiltro;
         if (typeof renderizarAbaBancos === 'function') renderizarAbaBancos();
         return;
     }
