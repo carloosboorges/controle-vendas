@@ -771,4 +771,94 @@ function render() {
   if (typeof renderizarResumoPeriodos === 'function') renderizarResumoPeriodos();
   if (typeof renderizarListaHistorico === 'function') renderizarListaHistorico();
   if (abaHistoricoAtiva === 'agendamentos' && typeof renderizarAgendamentos === 'function') renderizarAgendamentos();
+
+  // ========================================================
+// INTEGRAÇÃO DIRETA: V-BUCKS DO ITEM -> VALOR EM R$
+// ========================================================
+
+function calcularValorVendaPorRegras(vbucksTotal, itensVbucks = []) {
+  const vb = Number(vbucksTotal) || 0;
+  if (vb <= 0) return 0;
+
+  if (typeof calcularPrecoPorVbucks === "function") {
+    return Number(calcularPrecoPorVbucks(vb, itensVbucks).toFixed(2));
+  }
+
+  const modo = state?.modoPrecificacao || "padrao";
+  const basePadrao = Number(state?.valorBase100 || 2.5);
+  const baseNormal = Number(state?.volumeBaseNormal ?? state?.valorBase100 ?? 2.5);
+  const basePromo = Number(state?.volumeBasePromo ?? state?.valorBasePromo ?? 2.0);
+  const limite = Number(state?.volumeMeta ?? state?.limiteVolumePromo ?? 1500);
+  const regra = String(state?.modoAplicacaoDesconto || state?.modoVolumeRegra || "individual").toLowerCase();
+  const isIndividual = regra.includes("indivi") || regra.includes("item");
+
+  if (modo === "global_promo") {
+    const baseGlobal = Number(state?.valorBaseGlobal || basePadrao);
+    return Number(((vb / 100) * baseGlobal).toFixed(2));
+  }
+
+  if (modo === "volume_promo") {
+    if (isIndividual && Array.isArray(itensVbucks) && itensVbucks.length > 0) {
+      const total = itensVbucks.reduce((acc, itemVb) => {
+        const vItem = Number(itemVb) || 0;
+        const bItem = vItem >= limite ? basePromo : baseNormal;
+        return acc + (vItem / 100) * bItem;
+      }, 0);
+      return Number(total.toFixed(2));
+    }
+    const baseAcum = vb >= limite ? basePromo : baseNormal;
+    return Number(((vb / 100) * baseAcum).toFixed(2));
+  }
+
+  return Number(((vb / 100) * basePadrao).toFixed(2));
+}
+
+function recalcularValorSugeridoPorItem() {
+  const container = document.getElementById("itensGroupContainer");
+  const inputsVb = container
+    ? Array.from(container.querySelectorAll('input[id^="itemVbucksInput_"]'))
+    : [];
+
+  const itensVbList = inputsVb
+    .filter((inp) => inp.value !== "")
+    .map((inp) => Number(inp.value) || 0);
+
+  const somaVb = itensVbList.reduce((acc, v) => acc + v, 0);
+  const valorInput = document.getElementById("valorInput");
+
+  if (somaVb > 0) {
+    const valorSugerido = calcularValorVendaPorRegras(somaVb, itensVbList);
+    if (valorInput) {
+      valorInput.value = valorSugerido.toFixed(2).replace(".", ",");
+      if (typeof ultimoValorSugeridoAuto !== "undefined") {
+        ultimoValorSugeridoAuto = valorSugerido;
+      }
+      valorInput.dispatchEvent(new Event("input", { bubbles: true }));
+      valorInput.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  } else if (valorInput) {
+    valorInput.value = "";
+    if (typeof ultimoValorSugeridoAuto !== "undefined") {
+      ultimoValorSugeridoAuto = 0;
+    }
+    valorInput.dispatchEvent(new Event("input", { bubbles: true }));
+    valorInput.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  if (typeof atualizarPreviewVBucks === "function") {
+    atualizarPreviewVBucks();
+  }
+}
+
+document.addEventListener("input", (e) => {
+  if (e.target && e.target.id && e.target.id.startsWith("itemVbucksInput_")) {
+    recalcularValorSugeridoPorItem();
+  }
+});
+
+document.addEventListener("change", (e) => {
+  if (e.target && (e.target.id.startsWith("itemVbucksInput_") || e.target.id === "quantidadeInput")) {
+    recalcularValorSugeridoPorItem();
+  }
+});
 }
