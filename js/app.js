@@ -5,6 +5,42 @@
 let clienteOrigemEdicao = null;
 let painelVolumeAberto = false;
 
+function salvarValorBaseNormal(valor) {
+  if (!state) return;
+  const num = parseValorMonetario(valor);
+  if (num > 0) {
+    state.volumeBaseNormal = num;
+    if (typeof save === "function") save();
+  }
+}
+
+function salvarValorPromoVolume(valor) {
+  if (!state) return;
+  const num = parseValorMonetario(valor);
+  if (num > 0) {
+    state.volumeBasePromo = num;
+    state.valorBasePromo = num;
+    if (typeof save === "function") save();
+  }
+}
+
+function salvarLimiteVolume(valor) {
+  if (!state) return;
+  const num = parseInt(valor, 10);
+  if (num > 0) {
+    state.volumeMeta = num;
+    state.limiteVolumePromo = num;
+    if (typeof save === "function") save();
+  }
+}
+
+function alterarModoRegraVolume(novoModo) {
+  if (!state) return;
+  state.modoAplicacaoDesconto = novoModo === "acumulado" ? "acumulado" : "individual";
+  state.volumeModoAplicacao = state.modoAplicacaoDesconto;
+  if (typeof save === "function") save();
+}
+
 function togglePainelVolumeRetratil() {
   const content = document.getElementById("configVolumeContent");
   const arrow = document.getElementById("volumeToggleArrow");
@@ -21,7 +57,7 @@ function togglePainelVolumeRetratil() {
     const selectModo = document.getElementById("selectModoVolumeRegra");
 
     if (inputNormal) inputNormal.value = Number(state.volumeBaseNormal ?? state.valorBase100 ?? 2.5).toFixed(2);
-    if (inputPromo) inputPromo.value = Number(state.volumeBasePromo ?? 2.0).toFixed(2);
+    if (inputPromo) inputPromo.value = Number(state.volumeBasePromo ?? state.valorBasePromo ?? 2.0).toFixed(2);
     if (inputLimite) inputLimite.value = Number(state.volumeMeta ?? state.limiteVolumePromo ?? 1500);
     if (selectModo) {
       const modoAtual = state.modoAplicacaoDesconto || state.volumeModoAplicacao || state.tipoDescontoVolume || "individual";
@@ -1203,14 +1239,27 @@ function render() {
   }
 
   const configVolumeWrapper = document.getElementById("configVolumeWrapper");
+  const inputValorNormal = document.getElementById("inputValorBaseNormal");
   const inputValorPromoVolume = document.getElementById("inputValorPromoVolume");
   const inputLimiteVolume = document.getElementById("inputLimiteVolume");
-  
+  const selectModoVolume = document.getElementById("selectModoVolumeRegra");
+
   if (configVolumeWrapper) {
     if (modoAtual === 'volume_promo') {
       configVolumeWrapper.style.display = "block";
-      if (inputValorPromoVolume && state) inputValorPromoVolume.value = Number(state.valorBasePromo || 2.00).toFixed(2);
-      if (inputLimiteVolume && state) inputLimiteVolume.value = state.limiteVolumePromo || 1500;
+      if (inputValorNormal && document.activeElement !== inputValorNormal) {
+        inputValorNormal.value = Number(state.volumeBaseNormal ?? state.valorBase100 ?? 2.5).toFixed(2);
+      }
+      if (inputValorPromoVolume && document.activeElement !== inputValorPromoVolume) {
+        inputValorPromoVolume.value = Number(state.volumeBasePromo ?? state.valorBasePromo ?? 2.0).toFixed(2);
+      }
+      if (inputLimiteVolume && document.activeElement !== inputLimiteVolume) {
+        inputLimiteVolume.value = Number(state.volumeMeta ?? state.limiteVolumePromo ?? 1500);
+      }
+      if (selectModoVolume && document.activeElement !== selectModoVolume) {
+        const modoDesc = state.modoAplicacaoDesconto || state.volumeModoAplicacao || state.tipoDescontoVolume || "individual";
+        selectModoVolume.value = String(modoDesc).toLowerCase().includes("acum") ? "acumulado" : "individual";
+      }
     } else {
       configVolumeWrapper.style.display = "none";
       const content = document.getElementById("configVolumeContent");
