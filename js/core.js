@@ -17,14 +17,18 @@ const DADOS_DEMO = {
     { nome: "Putz0101", ativa: true, usadas: 0, vbucks: 10000 },
     { nome: "Putz0202", ativa: true, usadas: 0, vbucks: 8500 }
   ],
-  bancos: [], // 🚀 AQUI: Começa 100% vazio. Sem PicPay, Sem Nubank.
+  bancos: [],
   vendas: [],
   reservas: [],
-  valorBase100: 2.5,          
-  valorBasePromo: 2.00,       
-  modoPrecificacao: "padrao",   
-  limiteVolumePromo: 1500,     
-  modoVolumeRegra: "individual", 
+  valorBase100: 2.5,
+  volumeBaseNormal: 2.5,
+  volumeBasePromo: 2.00,
+  valorBasePromo: 2.00,
+  modoPrecificacao: "padrao",
+  volumeMeta: 1500,
+  limiteVolumePromo: 1500,
+  modoVolumeRegra: "individual",
+  modoAplicacaoDesconto: "individual",
   historicoVendas: [],
   lixeiraVendas: [],
   apoiadorRegistros: {},
@@ -200,7 +204,6 @@ function sanitizarDados() {
     state.bancos = []; 
   }
   
-  // 🚀 FAXINA FORÇADA PARA APAGAR OS BANCOS DO CÓDIGO ANTERIOR
   state.bancos = state.bancos.filter(b => b.nome !== 'PicPay' && b.nome !== 'Nubank' && b.nome !== 'PIX Nubank (Principal)' && b.nome !== 'PIX Inter (Secundário)');
 
   if (!state.apoiadorRegistros) state.apoiadorRegistros = {};
@@ -208,9 +211,22 @@ function sanitizarDados() {
   if (!Array.isArray(state.agendamentos)) state.agendamentos = [];
   if (!state.sessaoIniciadaEm) state.sessaoIniciadaEm = Date.now();
   if (!state.modoPrecificacao) state.modoPrecificacao = "padrao";
-  if (!state.limiteVolumePromo) state.limiteVolumePromo = 1500;
-  if (!state.valorBasePromo) state.valorBasePromo = 2.00;
-  if (!state.modoVolumeRegra) state.modoVolumeRegra = "individual";
+
+  const limiteSalvo = Number(state.volumeMeta ?? state.limiteVolumePromo ?? 1500) || 1500;
+  state.volumeMeta = limiteSalvo;
+  state.limiteVolumePromo = limiteSalvo;
+
+  const promoSalvo = Number(state.volumeBasePromo ?? state.valorBasePromo ?? 2.00) || 2.00;
+  state.volumeBasePromo = promoSalvo;
+  state.valorBasePromo = promoSalvo;
+
+  const normalSalvo = Number(state.volumeBaseNormal ?? state.valorBase100 ?? 2.5) || 2.5;
+  state.volumeBaseNormal = normalSalvo;
+
+  const regraSalva = state.modoAplicacaoDesconto || state.volumeModoAplicacao || state.modoVolumeRegra || "individual";
+  const regraNormalizada = String(regraSalva).toLowerCase().includes("acum") ? "acumulado" : "individual";
+  state.modoVolumeRegra = regraNormalizada;
+  state.modoAplicacaoDesconto = regraNormalizada;
 }
 
 function sincronizarDadosCliente(nome, whatsapp, tiktok) {
@@ -438,11 +454,43 @@ function criarTimerReserva(conta, vendaId) {
 
 function alterarModoRegraVolume(novoModo) {
   if (!state) return;
-  state.modoVolumeRegra = novoModo;
+  const normalizado = novoModo === "acumulado" ? "acumulado" : "individual";
+  state.modoVolumeRegra = normalizado;
+  state.modoAplicacaoDesconto = normalizado;
   if (typeof save === 'function') save();
   if (typeof render === 'function') render();
   if (typeof calcularPrecoInteligente === 'function') calcularPrecoInteligente();
-  mostrarNotificacao(`Modo de volume alterado para: ${novoModo === 'individual' ? 'Por Item Individual' : 'Soma Acumulada'}`, "sucesso");
+  mostrarNotificacao(`Modo de volume alterado para: ${normalizado === 'individual' ? 'Por Item Individual' : 'Soma Acumulada'}`, "sucesso");
+}
+
+function calcularPrecoPorVbucks(vbucksTotal, itensVbucks = []) {
+  const modo = state?.modoPrecificacao || 'padrao';
+  const basePadrao = Number(state?.valorBase100 || 2.5);
+  const baseNormal = Number(state?.volumeBaseNormal ?? state?.valorBase100 ?? 2.5);
+  const basePromo = Number(state?.volumeBasePromo ?? state?.valorBasePromo ?? 2.00);
+  const limiteVolume = Number(state?.volumeMeta ?? state?.limiteVolumePromo ?? 1500);
+  const regra = String(state?.modoAplicacaoDesconto || state?.modoVolumeRegra || 'individual').toLowerCase();
+  const isIndividual = regra.includes('indivi') || regra.includes('item');
+
+  if (modo === 'global_promo') {
+    const baseGlobal = Number(state?.valorBaseGlobal || basePadrao);
+    return (Number(vbucksTotal || 0) / 100) * baseGlobal;
+  }
+
+  if (modo === 'volume_promo') {
+    if (isIndividual && Array.isArray(itensVbucks) && itensVbucks.length > 0) {
+      return itensVbucks.reduce((acc, itemVb) => {
+        const vbItem = Number(itemVb || 0);
+        const baseItem = vbItem >= limiteVolume ? basePromo : baseNormal;
+        return acc + (vbItem / 100) * baseItem;
+      }, 0);
+    }
+    const vbAcumulado = Number(vbucksTotal || 0);
+    const baseAcumulado = vbAcumulado >= limiteVolume ? basePromo : baseNormal;
+    return (vbAcumulado / 100) * baseAcumulado;
+  }
+
+  return (Number(vbucksTotal || 0) / 100) * basePadrao;
 }
 
 function calcularPrecoInteligente(vbucks) {
@@ -461,34 +509,7 @@ function calcularPrecoInteligente(vbucks) {
   const vb = itensVbList.length > 0 ? vbTotal : (Number(vbucks) || 0);
   if (vb <= 0) return 0;
 
-  const modo = state?.modoPrecificacao || 'padrao';
-  const baseNormal = Number(state?.valorBase100 || 2.5); 
-  const basePromo = Number(state?.valorBasePromo || 2.00); 
-  const limiteVolume = Number(state?.limiteVolumePromo || 1500); 
-  const modoRegraVolume = state?.modoVolumeRegra || 'individual';
-
-  let precoCalculado = 0;
-
-  if (modo === 'volume_promo') {
-    if (modoRegraVolume === 'individual' && itensVbList.length > 0) {
-      itensVbList.forEach(itemVb => {
-        if (itemVb >= limiteVolume) {
-          precoCalculado += (itemVb / 100) * basePromo;
-        } else {
-          precoCalculado += (itemVb / 100) * baseNormal;
-        }
-      });
-    } else {
-      if (vb >= limiteVolume) {
-        precoCalculado = (vb / 100) * basePromo;
-      } else {
-        precoCalculado = (vb / 100) * baseNormal;
-      }
-    }
-  } else {
-    precoCalculado = (vb / 100) * baseNormal; 
-  }
-
+  const precoCalculado = calcularPrecoPorVbucks(vb, itensVbList);
   const finalValor = Number(precoCalculado.toFixed(2));
   const valorInput = document.getElementById("valorInput");
 
@@ -511,20 +532,30 @@ function calcularPrecoInteligente(vbucks) {
 function valorParaVBucks(valor, baseCustom) {
   const val = Number(valor) || 0;
   if (val <= 0) return 0;
+
+  if (baseCustom) {
+    return Math.round((val / Number(baseCustom)) * 100);
+  }
   
   const modo = state?.modoPrecificacao || 'padrao';
-  const baseNormal = Number(baseCustom || state?.valorBase100 || 2.5);
-  const basePromo = Number(state?.valorBasePromo || 2.00);
+  const baseNormal = Number(state?.volumeBaseNormal ?? state?.valorBase100 ?? 2.5);
+  const basePromo = Number(state?.volumeBasePromo ?? state?.valorBasePromo ?? 2.00);
 
   if (modo === 'volume_promo') {
-    const limiteVolume = Number(state?.limiteVolumePromo || 1500);
+    const limiteVolume = Number(state?.volumeMeta ?? state?.limiteVolumePromo ?? 1500);
     const precoLimite = (limiteVolume / 100) * basePromo;
     if (val >= precoLimite) {
       return Math.round((val / basePromo) * 100);
     }
+    return Math.round((val / baseNormal) * 100);
   }
 
-  return Math.round((val / baseNormal) * 100);
+  if (modo === 'global_promo') {
+    const baseGlobal = Number(state?.valorBaseGlobal || state?.valorBase100 || 2.5);
+    return Math.round((val / baseGlobal) * 100);
+  }
+
+  return Math.round((val / Number(state?.valorBase100 || 2.5)) * 100);
 }
 
 function totais() {
@@ -579,4 +610,239 @@ function extrairApenasNomeItem(itemStr) {
   if (typeof itemStr === 'object') return itemStr.nome || "";
   let { nome } = parseItemString(itemStr);
   return nome || itemStr;
+}
+
+// ========================================================
+// MÓDULO DA ABA DE ITENS (Histórico e Gestão de Produtos)
+// ========================================================
+
+let itensPaginaAtual = 1;
+let itensTermoBusca = "";
+let itemFiltroCategoria = "";
+let itemOrdenacaoAtual = "mais_vendidos";
+let ocultarLucroItens = false;
+
+let itemEmEdicaoNomeOriginal = null;
+let itemEmEdicaoTipoOriginal = null;
+let itemOrigemEdicao = null;
+let itemOrigemEdicaoTipo = null;
+
+function snapVBucksTier(val) {
+  const tiers = [200, 300, 400, 500, 600, 800, 1000, 1200, 1500, 1600, 1800, 2000, 2200, 2400, 2500, 2600, 2800, 3000, 3200, 3400, 3500, 3600, 3800, 4000, 4200, 4400, 4500, 4600, 4800, 5000, 5500, 6000, 6500, 7000, 7500, 8000, 8500, 9000, 9500, 10000, 10500, 11000, 11500, 12000, 12500, 15000, 20000];
+  if (!val || val <= 0) return 0;
+  let closest = tiers[0];
+  let minDiff = Math.abs(val - closest);
+  for (let i = 1; i < tiers.length; i++) {
+    let diff = Math.abs(val - tiers[i]);
+    if (diff < minDiff) {
+      minDiff = diff;
+      closest = tiers[i];
+    }
+  }
+  return closest;
+}
+
+function filtrarItensInput(val) {
+  itensTermoBusca = String(val || "").trim().toLowerCase();
+  itensPaginaAtual = 1;
+  const btnClear = document.getElementById("clearItemSearchBtn");
+  if (btnClear) btnClear.style.display = itensTermoBusca ? "block" : "none";
+  renderizarHistoricoItensCompleto();
+}
+
+function filtrarItensPorCategoria(tipo) {
+  itemFiltroCategoria = String(tipo || "").trim();
+  itensPaginaAtual = 1;
+  renderizarHistoricoItensCompleto();
+}
+
+function ordenarItens(criterio) {
+  itemOrdenacaoAtual = String(criterio || "mais_vendidos").trim();
+  itensPaginaAtual = 1;
+  renderizarHistoricoItensCompleto();
+}
+
+function toggleOcultarLucroItens() {
+  ocultarLucroItens = !ocultarLucroItens;
+  const btn = document.getElementById("eyeToggleLucroBtn");
+  if (btn) {
+    btn.innerHTML = ocultarLucroItens ? "🙈 Mostrar Lucro" : "👁️ Ocultar Lucro";
+  }
+  renderizarHistoricoItensCompleto();
+}
+
+function limparBuscaItens() {
+  itensTermoBusca = "";
+  itemFiltroCategoria = "";
+  itemOrdenacaoAtual = "mais_vendidos";
+  ocultarLucroItens = false;
+  itensPaginaAtual = 1;
+  if (document.getElementById("itemSearchInput")) document.getElementById("itemSearchInput").value = "";
+  const selectFiltro = document.getElementById("itemFiltroCategoriaSelect");
+  if (selectFiltro) selectFiltro.value = "";
+  const selectOrd = document.getElementById("itemOrdenacaoSelect");
+  if (selectOrd) selectOrd.value = "mais_vendidos";
+  const btnClear = document.getElementById("clearItemSearchBtn");
+  if (btnClear) btnClear.style.display = "none";
+  const btnEye = document.getElementById("eyeToggleLucroBtn");
+  if (btnEye) btnEye.innerHTML = "👁️ Ocultar Lucro";
+  renderizarHistoricoItensCompleto();
+}
+
+function mudarPaginaItens(p) {
+  itensPaginaAtual = p;
+  renderizarHistoricoItensCompleto();
+  const barraBusca = document.querySelector("#conteudoAbaItens .history-search-bar-box");
+  if (barraBusca) barraBusca.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function renderizarHistoricoItensCompleto() {
+  const container = document.getElementById("tabelaHistoricoItensCompleto");
+  const resumoEl = document.getElementById("totalItensResumo");
+  const paginacaoContainer = document.getElementById("itensPagination");
+  if (!container) return;
+
+  const historico = state.historicoVendas || [];
+  const itensMap = {};
+  const baseAtual = Number(state?.valorBase100 || 2.5);
+
+  historico.forEach(v => {
+    const listaItens = Array.isArray(v.itens) && v.itens.length > 0 ? v.itens : (v.item ? [{ tipo: "Outro", nome: v.item }] : []);
+    const qtdItensNoPedido = listaItens.length || 1;
+    const vbucksPedido = v.vbucks !== undefined ? Number(v.vbucks) : valorParaVBucks(v.valor, v.valorBaseMomento);
+
+    listaItens.forEach(itemObj => {
+      let tipo = "Outro", nome = "", vbEspecifico = 0;
+      if (typeof itemObj === "string") {
+        nome = itemObj.trim();
+      } else if (itemObj) {
+        tipo = itemObj.tipo || "Outro";
+        nome = String(itemObj.nome || "").trim();
+        vbEspecifico = Number(itemObj.vbucks) || 0;
+      }
+
+      if (!nome) return;
+      
+      const chaveKey = `${tipo.toLowerCase()}|||${nome.toLowerCase()}`;
+
+      if (!itensMap[chaveKey]) {
+        itensMap[chaveKey] = {
+          nomeOriginal: nome,
+          tipo: tipo,
+          totalVendidos: 0,
+          somaVbucksBrutos: 0,
+          searchString: nome.toLowerCase() + " " + tipo.toLowerCase()
+        };
+      }
+
+      itensMap[chaveKey].totalVendidos += 1;
+      
+      const vbAtribuido = vbEspecifico > 0 ? vbEspecifico : (vbucksPedido / qtdItensNoPedido);
+      itensMap[chaveKey].somaVbucksBrutos += vbAtribuido;
+
+      if (tipo && tipo !== "Outro") itensMap[chaveKey].tipo = tipo;
+    });
+  });
+
+  let listaItensArr = Object.values(itensMap);
+
+  if (itensTermoBusca) {
+    listaItensArr = listaItensArr.filter(i => i.searchString.includes(itensTermoBusca));
+  }
+
+  if (itemFiltroCategoria) {
+    listaItensArr = listaItensArr.filter(i => i.tipo.toLowerCase() === itemFiltroCategoria.toLowerCase());
+  }
+
+  listaItensArr.forEach(item => {
+    const mediaBruta = item.totalVendidos > 0 ? (item.somaVbucksBrutos / item.totalVendidos) : 0;
+    item.vbucksUnitario = mediaBruta % 50 === 0 ? mediaBruta : snapVBucksTier(mediaBruta);
+    item.vbucksAcumuladoReal = item.vbucksUnitario * item.totalVendidos;
+    item.faturamentoReal = (item.vbucksAcumuladoReal / 100) * baseAtual;
+  });
+
+  listaItensArr.sort((a, b) => {
+    if (itemOrdenacaoAtual === "menos_vendidos") {
+      return a.totalVendidos - b.totalVendidos;
+    } else if (itemOrdenacaoAtual === "maior_vbucks") {
+      return b.vbucksAcumuladoReal - a.vbucksAcumuladoReal;
+    } else if (itemOrdenacaoAtual === "alfabetica") {
+      return a.nomeOriginal.localeCompare(b.nomeOriginal, 'pt-BR', { sensitivity: 'base' });
+    } else {
+      return b.totalVendidos - a.totalVendidos;
+    }
+  });
+
+  const totalItensFiltrados = listaItensArr.length;
+  const totalPaginas = Math.ceil(totalItensFiltrados / ITENS_POR_PAGINA) || 1;
+  if (itensPaginaAtual > totalPaginas) itensPaginaAtual = totalPaginas;
+  if (itensPaginaAtual < 1) itensPaginaAtual = 1;
+  const offset = (itensPaginaAtual - 1) * ITENS_POR_PAGINA;
+  const itensPagina = listaItensArr.slice(offset, itensPaginaAtual * ITENS_POR_PAGINA);
+
+  if (resumoEl) resumoEl.textContent = `${totalItensFiltrados} ${totalItensFiltrados === 1 ? 'item encontrado' : 'itens encontrados'}`;
+
+  if (itensPagina.length === 0) {
+    container.innerHTML = `<div style="text-align:center; padding:30px; color:var(--muted); font-size:13px;">Nenhum item encontrado com esses filtros.</div>`;
+    if (paginacaoContainer) paginacaoContainer.innerHTML = "";
+    return;
+  }
+
+  container.innerHTML = `
+    <div style="overflow-x:auto;">
+      <table class="financial-table" style="width:100%; border-collapse:collapse;">
+        <thead>
+          <tr>
+            <th style="padding:12px; text-align:left; border-bottom:1px solid var(--border); width:70px;">Posição</th>
+            <th style="padding:12px; text-align:left; border-bottom:1px solid var(--border);">Nome do Item</th>
+            <th style="padding:12px; text-align:center; border-bottom:1px solid var(--border);">Tipo</th>
+            <th style="padding:12px; text-align:center; border-bottom:1px solid var(--border);">Qtd. Vendida</th>
+            <th style="padding:12px; text-align:center; border-bottom:1px solid var(--border);">V-Bucks Unitário</th>
+            <th style="padding:12px; text-align:center; border-bottom:1px solid var(--border);">V-Bucks Acumulados</th>
+            <th style="padding:12px; text-align:center; border-bottom:1px solid var(--border);">Faturamento (R$)</th>
+            <th style="padding:12px; text-align:center; border-bottom:1px solid var(--border);">Lucro (R$)</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${itensPagina.map((item, idx) => {
+            const posicao = offset + idx + 1;
+            const custoPorVbuck = 0.01;
+            const custoTotalDoItem = item.vbucksAcumuladoReal * custoPorVbuck;
+            const lucroItem = item.faturamentoReal - custoTotalDoItem;
+            const lucroFormatado = ocultarLucroItens ? "R$ *****" : money(lucroItem);
+
+            return `
+              <tr style="cursor: pointer; transition: background 0.15s;" onmouseover="this.style.background='rgba(142,68,255,0.08)'" onmouseout="this.style.background='transparent'" onclick="abrirModalDetalhesItem(\`${item.nomeOriginal.replace(/\\/g, '\\\\').replace(/`/g, '\\`')}\`, \`${item.tipo.replace(/\\/g, '\\\\').replace(/`/g, '\\`')}\`)">
+                <td style="padding:12px; border-bottom:1px solid var(--border); font-weight:800; color:var(--muted);">#${posicao}</td>
+                <td style="padding:12px; border-bottom:1px solid var(--border); font-weight:700; color:var(--accent-light);">🎁 ${esc(item.nomeOriginal)} 🔍</td>
+                <td style="padding:12px; text-align:center; border-bottom:1px solid var(--border); color:#fff; font-weight:600;">
+                  <span style="display: inline-flex; align-items: center; justify-content: center; gap: 4px; white-space: nowrap;">${esc(item.tipo)}</span>
+                </td>
+                <td style="padding:12px; text-align:center; border-bottom:1px solid var(--border); color:var(--muted); font-weight:700;">${item.totalVendidos}x</td>
+                <td style="padding:12px; text-align:center; border-bottom:1px solid var(--border); color:#ffb74d; font-weight:700;">🪙 ${formatVBucks(item.vbucksUnitario)} VB</td>
+                <td style="padding:12px; text-align:center; border-bottom:1px solid var(--border); color:#ffb74d; font-weight:700;">🪙 ${formatVBucks(item.vbucksAcumuladoReal)} VB</td>
+                <td style="padding:12px; text-align:center; border-bottom:1px solid var(--border); color:var(--accent-light); font-weight:900;">${money(item.faturamentoReal)}</td>
+                <td style="padding:12px; text-align:center; border-bottom:1px solid var(--border); color:var(--green); font-weight:900;">${lucroFormatado}</td>
+              </tr>
+            `;
+          }).join("")}
+        </tbody>
+      </table>
+    </div>`;
+
+  if (paginacaoContainer) {
+    if (totalItensFiltrados <= ITENS_POR_PAGINA) {
+      paginacaoContainer.innerHTML = "";
+    } else {
+      let bHtml = "";
+      for (let p = 1; p <= totalPaginas; p++) {
+        if (p === 1 || p === totalPaginas || (p >= itensPaginaAtual - 1 && p <= itensPaginaAtual + 1)) {
+          bHtml += `<button type="button" class="pagination-btn ${p === itensPaginaAtual ? "active" : ""}" onclick="mudarPaginaItens(${p})">${p}</button>`;
+        } else if (p === itensPaginaAtual - 2 || p === itensPaginaAtual + 2) {
+          bHtml += `<span style="color:var(--muted); font-size:12px; padding:0 2px;">...</span>`;
+        }
+      }
+      paginacaoContainer.innerHTML = `<div class="pagination-controls-row"><button type="button" class="pagination-btn" ${itensPaginaAtual === 1 ? "disabled" : ""} onclick="mudarPaginaItens(${itensPaginaAtual - 1})">‹ Anterior</button>${bHtml}<button type="button" class="pagination-btn" ${itensPaginaAtual === totalPaginas ? "disabled" : ""} onclick="mudarPaginaItens(${itensPaginaAtual + 1})">Próxima ›</button></div>`;
+    }
+  }
 }

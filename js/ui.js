@@ -391,10 +391,15 @@ function recalcularValorSugeridoPorItem() {
     }
   }
   if (somaVb > 0) {
-    const valorSugerido = typeof calcularPrecoInteligente === 'function' ? calcularPrecoInteligente(somaVb) : (somaVb / 100) * Number(state?.valorBase100 || 2.5);
+    const valorSugerido = typeof calcularPrecoInteligente === 'function'
+      ? calcularPrecoInteligente(somaVb)
+      : (typeof calcularPrecoPorVbucks === 'function'
+        ? calcularPrecoPorVbucks(somaVb)
+        : (somaVb / 100) * Number(state?.valorBase100 || 2.5));
     const valorInput = document.getElementById("valorInput");
     if (valorInput) {
-      valorInput.value = valorSugerido.toFixed(2);
+      valorInput.value = Number(valorSugerido).toFixed(2).replace('.', ',');
+      if (typeof ultimoValorSugeridoAuto !== 'undefined') ultimoValorSugeridoAuto = Number(valorSugerido);
       if (typeof atualizarPreviewVBucks === 'function') atualizarPreviewVBucks();
     }
   } else {
@@ -584,14 +589,27 @@ function render() {
   }
 
   const configVolumeWrapper = document.getElementById("configVolumeWrapper");
+  const inputValorNormal = document.getElementById("inputValorBaseNormal");
   const inputValorPromoVolume = document.getElementById("inputValorPromoVolume");
   const inputLimiteVolume = document.getElementById("inputLimiteVolume");
+  const selectModoVolume = document.getElementById("selectModoVolumeRegra");
   
   if (configVolumeWrapper) {
     if (modoAtual === 'volume_promo') {
       configVolumeWrapper.style.display = "block";
-      if (inputValorPromoVolume && state) inputValorPromoVolume.value = Number(state.valorBasePromo || 2.00).toFixed(2);
-      if (inputLimiteVolume && state) inputLimiteVolume.value = state.limiteVolumePromo || 1500;
+      if (inputValorNormal && document.activeElement !== inputValorNormal) {
+        inputValorNormal.value = Number(state.volumeBaseNormal ?? state.valorBase100 ?? 2.5).toFixed(2);
+      }
+      if (inputValorPromoVolume && document.activeElement !== inputValorPromoVolume) {
+        inputValorPromoVolume.value = Number(state.volumeBasePromo ?? state.valorBasePromo ?? 2.00).toFixed(2);
+      }
+      if (inputLimiteVolume && document.activeElement !== inputLimiteVolume) {
+        inputLimiteVolume.value = Number(state.volumeMeta ?? state.limiteVolumePromo ?? 1500);
+      }
+      if (selectModoVolume && document.activeElement !== selectModoVolume) {
+        const modoDesc = state.modoAplicacaoDesconto || state.modoVolumeRegra || "individual";
+        selectModoVolume.value = String(modoDesc).toLowerCase().includes("acum") ? "acumulado" : "individual";
+      }
     } else {
       configVolumeWrapper.style.display = "none";
       const content = document.getElementById("configVolumeContent");
@@ -604,7 +622,6 @@ function render() {
   const tSessao = typeof totais === 'function' ? totais() : {};
   if (document.getElementById("totalGeral")) document.getElementById("totalGeral").textContent = maskMoney(money((state.vendas || []).reduce((a, v) => a + Number(v.valor || 0), 0)));
   
-  // 🚀 ATUALIZAÇÃO AUTOMÁTICA DOS VALORES DE PRÉ-VENDAS NO TOPO (TOTAL E SESSÃO)
   const valorTotalPreVendas = (state.agendamentos || []).reduce((acc, a) => acc + Number(a.valor || 0), 0);
   const sessaoInicio = state.sessaoIniciadaEm || 0;
   const valorSessaoPreVendas = (state.agendamentos || [])
@@ -750,22 +767,4 @@ function render() {
   if (typeof renderizarResumoPeriodos === 'function') renderizarResumoPeriodos();
   if (typeof renderizarListaHistorico === 'function') renderizarListaHistorico();
   if (abaHistoricoAtiva === 'agendamentos' && typeof renderizarAgendamentos === 'function') renderizarAgendamentos();
-  if (abaHistoricoAtiva === 'bancos' && typeof renderizarAbaBancos === 'function') renderizarAbaBancos();
 }
-
-setInterval(() => {
-  if (typeof state !== 'undefined' && state) {
-      if (typeof atualizarRelogios === 'function') {
-          atualizarRelogios(); 
-      } else if (typeof renderContasCards === 'function') {
-          renderContasCards(); 
-      }
-  }
-  
-  const dataAtual = typeof obterDataHojeFormatada === 'function' ? obterDataHojeFormatada() : new Date().toLocaleDateString('pt-BR');
-  if (ultimaDataHojeConhecida !== dataAtual) {
-    ultimaDataHojeConhecida = dataAtual;
-    if (typeof render === 'function') render();
-    if (typeof mostrarNotificacao === 'function') mostrarNotificacao("📅 Novo dia iniciado! Painel atualizado.", "info");
-  }
-}, 1000);
