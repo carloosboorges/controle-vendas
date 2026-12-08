@@ -284,7 +284,7 @@ function atualizarPreviewVBucks() {
   let somaVb = 0;
   for (let i = 0; i < qtd; i++) {
     const itemVbInput = document.getElementById(`itemVbucksInput_${i}`);
-    if (itemVbInput && itemVbInput.value) {
+    if (itemVbInput && itemVbInput.value !== "") {
       somaVb += parseInt(itemVbInput.value, 10) || 0;
     }
   }
@@ -386,31 +386,35 @@ function recalcularValorSugeridoPorItem() {
   let somaVb = 0;
   for (let i = 0; i < qtd; i++) {
     const vbInput = document.getElementById(`itemVbucksInput_${i}`);
-    if (vbInput && vbInput.value) {
+    if (vbInput && vbInput.value !== "") {
       somaVb += Number(vbInput.value) || 0;
     }
   }
+
+  const valorInput = document.getElementById("valorInput");
+
   if (somaVb > 0) {
-    const valorSugerido = typeof calcularPrecoInteligente === 'function'
+    const valorSugerido = typeof calcularPrecoInteligente === "function"
       ? calcularPrecoInteligente(somaVb)
-      : (typeof calcularPrecoPorVbucks === 'function'
+      : (typeof calcularPrecoPorVbucks === "function"
         ? calcularPrecoPorVbucks(somaVb)
         : (somaVb / 100) * Number(state?.valorBase100 || 2.5));
-    const valorInput = document.getElementById("valorInput");
+
     if (valorInput) {
-      valorInput.value = Number(valorSugerido).toFixed(2).replace('.', ',');
-      if (typeof ultimoValorSugeridoAuto !== 'undefined') ultimoValorSugeridoAuto = Number(valorSugerido);
-      if (typeof atualizarPreviewVBucks === 'function') atualizarPreviewVBucks();
+      valorInput.value = Number(valorSugerido).toFixed(2).replace(".", ",");
+      if (typeof ultimoValorSugeridoAuto !== "undefined") {
+        ultimoValorSugeridoAuto = Number(valorSugerido);
+      }
+      valorInput.dispatchEvent(new Event("input", { bubbles: true }));
+      valorInput.dispatchEvent(new Event("change", { bubbles: true }));
     }
-  } else {
-    const valorInput = document.getElementById("valorInput");
-    if (valorInput) {
-      valorInput.value = "";
-      if (typeof ultimoValorSugeridoAuto !== 'undefined') ultimoValorSugeridoAuto = 0;
-      valorInput.dispatchEvent(new Event('input', { bubbles: true }));
-      valorInput.dispatchEvent(new Event('change', { bubbles: true }));
-      if (typeof atualizarPreviewVBucks === 'function') atualizarPreviewVBucks();
-    }
+    if (typeof atualizarPreviewVBucks === "function") atualizarPreviewVBucks();
+  } else if (valorInput) {
+    valorInput.value = "";
+    if (typeof ultimoValorSugeridoAuto !== "undefined") ultimoValorSugeridoAuto = 0;
+    valorInput.dispatchEvent(new Event("input", { bubbles: true }));
+    valorInput.dispatchEvent(new Event("change", { bubbles: true }));
+    if (typeof atualizarPreviewVBucks === "function") atualizarPreviewVBucks();
   }
 }
 

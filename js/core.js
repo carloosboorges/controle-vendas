@@ -500,7 +500,7 @@ function calcularPrecoInteligente(vbucks) {
   const itensVbList = [];
   for (let i = 0; i < qtd; i++) {
     const vbInput = document.getElementById(`itemVbucksInput_${i}`);
-    if (vbInput && vbInput.value) {
+    if (vbInput && vbInput.value !== "") {
       itensVbList.push(Number(vbInput.value) || 0);
     }
   }
@@ -514,15 +514,21 @@ function calcularPrecoInteligente(vbucks) {
   const valorInput = document.getElementById("valorInput");
 
   if (valorInput) {
-    let limpo = String(valorInput.value).replace('R$', '').trim();
-    if (limpo.includes(',')) {
-        limpo = limpo.replace(/\./g, '').replace(',', '.');
+    let limpo = String(valorInput.value || "").replace("R$", "").trim();
+    if (limpo.includes(",")) {
+      limpo = limpo.replace(/\./g, "").replace(",", ".");
     }
     const valorAtual = parseFloat(limpo) || 0;
 
-    if (valorAtual === 0 || Math.abs(valorAtual - ultimoValorSugeridoAuto) < 0.02) {
-      valorInput.value = finalValor.toFixed(2).replace('.', ',');
+    if (
+      valorInput.value.trim() === "" ||
+      valorAtual === 0 ||
+      Math.abs(valorAtual - ultimoValorSugeridoAuto) < 0.05
+    ) {
+      valorInput.value = finalValor.toFixed(2).replace(".", ",");
       ultimoValorSugeridoAuto = finalValor;
+      valorInput.dispatchEvent(new Event("input", { bubbles: true }));
+      valorInput.dispatchEvent(new Event("change", { bubbles: true }));
     }
   }
 
@@ -704,7 +710,6 @@ function renderizarHistoricoItensCompleto() {
 
   const historico = state.historicoVendas || [];
   const itensMap = {};
-  const baseAtual = Number(state?.valorBase100 || 2.5);
 
   historico.forEach(v => {
     const listaItens = Array.isArray(v.itens) && v.itens.length > 0 ? v.itens : (v.item ? [{ tipo: "Outro", nome: v.item }] : []);
@@ -758,7 +763,7 @@ function renderizarHistoricoItensCompleto() {
     const mediaBruta = item.totalVendidos > 0 ? (item.somaVbucksBrutos / item.totalVendidos) : 0;
     item.vbucksUnitario = mediaBruta % 50 === 0 ? mediaBruta : snapVBucksTier(mediaBruta);
     item.vbucksAcumuladoReal = item.vbucksUnitario * item.totalVendidos;
-    item.faturamentoReal = (item.vbucksAcumuladoReal / 100) * baseAtual;
+    item.faturamentoReal = calcularPrecoPorVbucks(item.vbucksAcumuladoReal, Array(item.totalVendidos).fill(item.vbucksUnitario));
   });
 
   listaItensArr.sort((a, b) => {
