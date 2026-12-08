@@ -3,6 +3,32 @@
 // ==========================================
 
 let clienteOrigemEdicao = null;
+let painelVolumeAberto = false;
+
+function togglePainelVolumeRetratil() {
+  const content = document.getElementById("configVolumeContent");
+  const arrow = document.getElementById("volumeToggleArrow");
+  if (!content) return;
+
+  painelVolumeAberto = !painelVolumeAberto;
+  content.style.display = painelVolumeAberto ? "flex" : "none";
+  if (arrow) arrow.textContent = painelVolumeAberto ? "▴" : "▾";
+
+  if (painelVolumeAberto && typeof state !== "undefined" && state) {
+    const inputNormal = document.getElementById("inputValorBaseNormal");
+    const inputPromo = document.getElementById("inputValorPromoVolume");
+    const inputLimite = document.getElementById("inputLimiteVolume");
+    const selectModo = document.getElementById("selectModoVolumeRegra");
+
+    if (inputNormal) inputNormal.value = Number(state.volumeBaseNormal ?? state.valorBase100 ?? 2.5).toFixed(2);
+    if (inputPromo) inputPromo.value = Number(state.volumeBasePromo ?? 2.0).toFixed(2);
+    if (inputLimite) inputLimite.value = Number(state.volumeMeta ?? state.limiteVolumePromo ?? 1500);
+    if (selectModo) {
+      const modoAtual = state.modoAplicacaoDesconto || state.volumeModoAplicacao || state.tipoDescontoVolume || "individual";
+      selectModo.value = String(modoAtual).toLowerCase().includes("acum") ? "acumulado" : "individual";
+    }
+  }
+}
 
 function parseValorMonetario(valorStr) {
   if (!valorStr) return 0;
@@ -13,6 +39,11 @@ function parseValorMonetario(valorStr) {
       limpo = limpo.replace(/\./g, '').replace(',', '.');
   }
   return parseFloat(limpo) || 0;
+}
+
+function obterBancoIdDaConta(nomeConta) {
+  const cObj = (state.contas || []).find(c => c.nome === nomeConta);
+  return cObj?.bancoId || "";
 }
 
 // 🧹 VASSOURA AUTOMÁTICA 2.0: Auto-Cura de contatos trocados
@@ -174,7 +205,6 @@ function adicionarVenda() {
     }
   }
 
-  // 🚀 ALERTAS DE ERRO ESPECÍFICOS (RESTAURADOS)
   if (!conta) { mostrarNotificacao("⚠️ Por favor, selecione uma Conta!", "erro"); return; }
   if (!valorDigitado || isNaN(valorDigitado) || valorDigitado <= 0) { mostrarNotificacao("⚠️ Por favor, informe o Valor da venda!", "erro"); return; }
   if (!cliente) { mostrarNotificacao("⚠️ Por favor, informe o Nome do Cliente!", "erro"); return; }
@@ -231,6 +261,11 @@ function adicionarVenda() {
       if (cObj) cObj.vbucks = Math.max(0, Number(cObj.vbucks) - vbReq);
   }
 
+  const bancoIdPrincipal = obterBancoIdDaConta(conta);
+  itens.forEach(it => {
+    it.bancoId = obterBancoIdDaConta(it.contaEnvio || conta) || bancoIdPrincipal;
+  });
+
   const agora = Date.now(), d = new Date(), vendaId = `venda-${agora}`;
 
   if (!clienteId) {
@@ -263,7 +298,8 @@ function adicionarVenda() {
   const novaVenda = {
     id: vendaId, 
     clienteId: clienteId, 
-    conta, valor: Number(valorDigitado), vbucks: vbucksNecessarios,
+    conta, bancoId: bancoIdPrincipal,
+    valor: Number(valorDigitado), vbucks: vbucksNecessarios,
     valorBaseMomento: baseAtual, quantidade, cliente, nickCliente,
     observacao, item: itens[0] || "", itens, whatsapp, tiktok,
     data: d.toLocaleDateString("pt-BR"),
@@ -272,7 +308,7 @@ function adicionarVenda() {
   };
 
   state.vendas.push(novaVenda);
-  state.historicoVendas.push({ ...novaVenda, itens: [...itens] });
+  state.historicoVendas.push({ ...novaVenda, itens: itens.map(it => ({ ...it })) });
   
   if (!state.reservas) state.reservas = [];
   
@@ -439,7 +475,6 @@ function resolverClienteNaEdicao(venda, nomeDigitado, nick, whatsapp, tiktok, on
   const idAtual = venda.clienteId || "";
   const infoAtual = (state.clientesInfo || {})[idAtual];
 
-  // Descobre o nome "dono" do clienteId atual (olhando clientesInfo e outras vendas com o mesmo ID)
   let nomeDonoAtual = infoAtual && infoAtual.nome ? String(infoAtual.nome).trim().toLowerCase() : "";
   if (!nomeDonoAtual && idAtual) {
     const outraVendaMesmoId = [...(state.historicoVendas || []), ...(state.agendamentos || [])]
@@ -449,13 +484,11 @@ function resolverClienteNaEdicao(venda, nomeDigitado, nick, whatsapp, tiktok, on
     }
   }
 
-  // 1. Se o clienteId atual já pertence a esse mesmo nome, mantém o vínculo sem perguntar
   if (idAtual && nomeDonoAtual && nomeDonoAtual === nomeNorm) {
     onResolvido(idAtual, false);
     return;
   }
 
-  // 2. Procura todos os clientes existentes com esse mesmo nome
   const candidatosMap = new Map();
 
   Object.entries(state.clientesInfo || {}).forEach(([cid, info]) => {
@@ -494,14 +527,12 @@ function resolverClienteNaEdicao(venda, nomeDigitado, nick, whatsapp, tiktok, on
 
   const candidatos = Array.from(candidatosMap.values());
 
-  // 3. Nenhum cliente existente com esse nome -> cria um novo cliente automaticamente
   if (candidatos.length === 0) {
     const novoId = "cli-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4);
     onResolvido(novoId, true);
     return;
   }
 
-  // 4. Existe 1 ou mais clientes com esse nome -> pergunta qual vincular ou se quer criar um novo
   const modalAntigo = document.getElementById("modalEscolhaClienteEdicao");
   if (modalAntigo) modalAntigo.remove();
 
@@ -580,16 +611,30 @@ function salvarEdicaoVenda() {
   const tiktok = document.getElementById("editTiktokInput")?.value.trim() || "";
   const observacao = document.getElementById("editObservacaoInput")?.value.trim() || "";
 
+  const itensAntigos = Array.isArray(venda.itens) ? venda.itens : [];
+  const contaPrincipalMudou = novaConta !== venda.conta;
+  const bancoIdPrincipalFinal = contaPrincipalMudou
+    ? obterBancoIdDaConta(novaConta)
+    : (venda.bancoId !== undefined ? venda.bancoId : obterBancoIdDaConta(novaConta));
+
   const itemBoxes = document.querySelectorAll("#editItensListContainer .item-picker-box");
   const novosItens = [];
-  itemBoxes.forEach(box => {
+  itemBoxes.forEach((box, idx) => {
     const tipo = box.querySelector(".edit-modal-item-type")?.value || "Outro";
     const nome = box.querySelector(".edit-modal-item-name")?.value.trim() || "";
     const vbucks = parseInt(box.querySelector(".edit-modal-item-vbucks")?.value, 10) || 0;
     const presente = box.querySelector(".edit-modal-item-presente")?.value.trim() || "";
     const contaEnvio = box.querySelector(".edit-modal-item-conta")?.value || "";
     const enviadoAvulso = box.querySelector(".edit-modal-item-enviado")?.value === "true";
-    if (nome) novosItens.push({ tipo, nome, vbucks, presente, contaEnvio, enviadoAvulso });
+
+    const antigo = itensAntigos[idx];
+    const contaItemAtual = contaEnvio || novaConta;
+    const contaItemAntiga = antigo ? (antigo.contaEnvio || venda.conta) : "";
+    const bancoIdItem = (antigo && contaItemAtual === contaItemAntiga && antigo.bancoId !== undefined)
+      ? antigo.bancoId
+      : (obterBancoIdDaConta(contaItemAtual) || bancoIdPrincipalFinal);
+
+    if (nome) novosItens.push({ tipo, nome, vbucks, presente, contaEnvio, enviadoAvulso, bancoId: bancoIdItem });
   });
 
   if (novosItens.length < itemBoxes.length) {
@@ -669,6 +714,7 @@ function salvarEdicaoVenda() {
 
     venda.clienteId = clienteIdFinal;
     venda.conta = novaConta;
+    venda.bancoId = bancoIdPrincipalFinal;
     venda.cliente = cliente;
     venda.nickCliente = nick;
     venda.whatsapp = whatsapp;
@@ -712,7 +758,8 @@ function salvarEdicaoVenda() {
       if (sessaoVenda) {
         Object.assign(sessaoVenda, {
           clienteId: clienteIdFinal,
-          conta: novaConta, cliente, nickCliente: nick, whatsapp, tiktok,
+          conta: novaConta, bancoId: bancoIdPrincipalFinal,
+          cliente, nickCliente: nick, whatsapp, tiktok,
           observacao, data: novaData, hora: novaHora, valor: Number(novoValorEmReais),
           vbucks: novoVbucks, itens: novosItens.length ? novosItens : sessaoVenda.itens,
           item: novosItens.length ? novosItens[0] : sessaoVenda.item,
@@ -924,27 +971,21 @@ function fecharModalLixeira() {
   if (document.getElementById("trashModal")) document.getElementById("trashModal").style.display = "none";
 }
 
-// 🚀 O BOTÃO RÁPIDO ACUMULATIVO BLINDADO
 function valorRapido(v) {
   const input = document.getElementById("valorInput");
   if (!input) return;
   
-  // Pega o valor atual para acumular
   let valorAtual = parseValorMonetario(input.value);
   if (isNaN(valorAtual)) valorAtual = 0;
   
-  // Soma os valores
   let novoValor = valorAtual + Number(v);
   
-  // Injeta o valor formatado para evitar erros de ponto
   input.value = novoValor.toFixed(2);
   
-  // Dispara os eventos essenciais para a máscara e o core.js agirem
   input.dispatchEvent(new Event('input', { bubbles: true }));
   input.dispatchEvent(new Event('change', { bubbles: true }));
   
   setTimeout(() => {
-      // Recalcula o preview usando a matemática, forçando a leitura correta
       if (typeof atualizarPreviewVBucks === 'function') {
           atualizarPreviewVBucks();
       }
@@ -1118,7 +1159,6 @@ async function inicializar() {
     
     if (typeof sanitizarDados === 'function') sanitizarDados();
 
-    // 🧹 ATIVA A AUTO-CURA AUTOMÁTICA DE VARIÁVEIS TROCADAS
     limparLixosDeContato(); 
     
     if (footer && typeof currentUser !== 'undefined' && currentUser) footer.textContent = `🟢 Conectado à Nuvem (Admin: ${currentUser.email})`;
@@ -1128,7 +1168,6 @@ async function inicializar() {
     if (typeof DADOS_DEMO !== 'undefined') state = JSON.parse(JSON.stringify(DADOS_DEMO));
     if (typeof sanitizarDados === 'function') sanitizarDados();
     
-    // 🧹 ATIVA A AUTO-CURA OFFLINE
     limparLixosDeContato();
 
     if (typeof render === 'function') render();
@@ -1138,9 +1177,6 @@ async function inicializar() {
 let ultimaDataHojeConhecida = typeof obterDataHojeFormatada === 'function' ? obterDataHojeFormatada() : new Date().toLocaleDateString('pt-BR');
 inicializar();
 
-// -------------------------------------------------------------
-// O "CORAÇÃO" DA RENDERIZAÇÃO GERAL
-// -------------------------------------------------------------
 function render() {
   if (!state) return;
   const baseEl = document.getElementById("valorBaseDisplay");
@@ -1181,11 +1217,10 @@ function render() {
       const arrow = document.getElementById("volumeToggleArrow");
       if (content) content.style.display = "none";
       if (arrow) arrow.textContent = "▾";
-      if (typeof painelVolumeAberto !== 'undefined') painelVolumeAberto = false;
+      painelVolumeAberto = false;
     }
   }
   
-  // 🚀 ATUALIZAÇÃO DO CARTÃO HÍBRIDO DE PRÉ-VENDAS
   const tSessao = typeof totais === 'function' ? totais() : {};
   if (document.getElementById("totalGeral")) document.getElementById("totalGeral").textContent = maskMoney(money((state.vendas || []).reduce((a, v) => a + Number(v.valor || 0), 0)));
   
@@ -1196,13 +1231,11 @@ function render() {
       const textoPendenteMaior = maskMoney(money(valorTotalPendenteGlobal));
       const textSessaoMenor = maskMoney(money(valorSessaoPreVenda));
       
-      // Sobrescreve o conteúdo do cartão para mostrar as duas variáveis!
       document.getElementById("totalAgendamentosSessao").innerHTML = `
           <div style="font-size: 24px; font-weight: 900; line-height: 1;">${textoPendenteMaior}</div>
           <div style="font-size: 11px; color: var(--muted); margin-top: 4px; font-weight: 600;">Na sessão: <span style="color: var(--accent-light);">${textSessaoMenor}</span></div>
       `;
       
-      // Muda a etiqueta superior do cartão de "Pré-vendas (Sessão)" para "Pré-vendas Pendentes"
       const labelDoCartao = document.getElementById("totalAgendamentosSessao").previousElementSibling;
       if (labelDoCartao && labelDoCartao.classList.contains("label")) {
           labelDoCartao.textContent = "Pré-vendas Pendentes";
