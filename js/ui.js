@@ -20,24 +20,23 @@ function maskMoney(valueText) {
   return valoresOcultos ? "R$ *****" : valueText;
 }
 
-// 🚀 GARANTE QUE A ABA BANCOS CHAMA A TELA CORRETA AO SER CLICADA
 function mudarAbaHistorico(aba) {
   abaHistoricoAtiva = aba;
-  
+
   ["Vendas", "Agendamentos", "Apoiador", "Clientes", "Itens", "Bancos"].forEach(id => {
     const btn = document.getElementById(`tabBtn${id}`);
     const div = document.getElementById(`conteudoAba${id}`);
     if (btn) btn.classList.remove("active");
     if (div) div.style.display = "none";
   });
-  
+
   const abaFormatada = aba.charAt(0).toUpperCase() + aba.slice(1);
   const btnAtivo = document.getElementById(`tabBtn${abaFormatada}`);
   const divAtivo = document.getElementById(`conteudoAba${abaFormatada}`);
-  
+
   if (btnAtivo) btnAtivo.classList.add("active");
   if (divAtivo) divAtivo.style.display = "block";
-  
+
   if (aba === 'agendamentos' && typeof renderizarAgendamentos === 'function') renderizarAgendamentos();
   else if (aba === 'apoiador' && typeof renderizarHistoricoApoiadorCompleto === 'function') renderizarHistoricoApoiadorCompleto();
   else if (aba === 'clientes' && typeof renderizarHistoricoClientesCompleto === 'function') renderizarHistoricoClientesCompleto();
@@ -52,7 +51,7 @@ function alterarQtdItens(delta) {
   let novo = atual + delta;
   if (novo < 1) novo = 1;
   input.value = novo;
-  atualizarCamposItens(true); 
+  atualizarCamposItens(true);
 }
 
 function removerItemEspecifico(indexParaRemover) {
@@ -74,7 +73,7 @@ function removerItemEspecifico(indexParaRemover) {
         vbucks: document.getElementById(`itemVbucksInput_${i}`)?.value || "",
         presente: document.getElementById(`itemPresenteInput_${i}`)?.value || "",
         enviadoAvulso: document.getElementById(`itemEnviadoAvulso_${i}`)?.value === "true",
-        contaEnvio: document.getElementById(`itemContaSelect_${i}`)?.value || "" 
+        contaEnvio: document.getElementById(`itemContaSelect_${i}`)?.value || ""
       });
     }
   }
@@ -134,32 +133,32 @@ document.addEventListener("click", (e) => {
       !e.target.closest("#eyeToggleValoresHeader") &&
       !e.target.closest("#eyeToggleValoresSessao") &&
       !e.target.closest("#eyeToggleValores")) {
-    
+
     let fechouAlgo = false;
-    if (typeof calPopoverAberto !== 'undefined' && (calPopoverAberto || typeof mesPopoverAberto !== 'undefined' && mesPopoverAberto || typeof anoPopoverAberto !== 'undefined' && anoPopoverAberto)) {
+    if (typeof calPopoverAberto !== 'undefined' && (calPopoverAberto || (typeof mesPopoverAberto !== 'undefined' && mesPopoverAberto) || (typeof anoPopoverAberto !== 'undefined' && anoPopoverAberto))) {
       if (typeof calPopoverAberto !== 'undefined') calPopoverAberto = false;
       if (typeof mesPopoverAberto !== 'undefined') mesPopoverAberto = false;
       if (typeof anoPopoverAberto !== 'undefined') anoPopoverAberto = false;
       fechouAlgo = true;
     }
-    
+
     if (typeof apoiadorPopoverAberto !== 'undefined' && apoiadorPopoverAberto) {
       apoiadorPopoverAberto = false;
       fechouAlgo = true;
     }
-    
+
     if (typeof agendaPopoverAberto !== 'undefined' && agendaPopoverAberto) {
       agendaPopoverAberto = false;
       if (typeof renderAgendaCalendario === 'function') renderAgendaCalendario();
       fechouAlgo = true;
     }
-    
+
     if (typeof editAgendaPopoverAberto !== 'undefined' && editAgendaPopoverAberto) {
       editAgendaPopoverAberto = false;
       if (typeof renderEditAgendaCalendario === 'function') renderEditAgendaCalendario();
       fechouAlgo = true;
     }
-    
+
     ["clienteSuggestions", "nickSuggestions", "whatsappSuggestions", "tiktokSuggestions"].forEach(id => {
       const el = document.getElementById(id);
       if (el && el.style.display === "block") {
@@ -167,7 +166,7 @@ document.addEventListener("click", (e) => {
         fechouAlgo = true;
       }
     });
-    
+
     if (fechouAlgo && typeof render === 'function') render();
   }
 });
@@ -209,7 +208,7 @@ function preencherNovaVenda(nome, nick) {
   }
   if (document.getElementById("whatsappInput")) document.getElementById("whatsappInput").value = wpp;
   if (document.getElementById("tiktokInput")) document.getElementById("tiktokInput").value = tk;
-  
+
   window.scrollTo({ top: 0, behavior: 'smooth' });
   mostrarNotificacao(`Formulário preenchido com ${nome}!`, "info");
   verificarObservacaoCliente(nome);
@@ -225,30 +224,31 @@ function renderizarListaItensHtml(itens, vObj = null) {
   if (!Array.isArray(itens) || itens.length === 0) return "🎁 —";
 
   const contaPrincipal = typeof vObj === "string" ? vObj : (vObj && vObj.conta ? vObj.conta : "");
-  
+
   return itens.map((itemObj, n) => {
     let itemText = "", presenteText = "", copyText = "", priceText = "", linhaSubordinada = "";
-    
+
     if (typeof itemObj === "string") {
-      itemText = itemObj; copyText = typeof extrairApenasNomeItem === 'function' ? extrairApenasNomeItem(itemObj) : itemObj;
+      itemText = itemObj;
+      copyText = typeof extrairApenasNomeItem === 'function' ? extrairApenasNomeItem(itemObj) : itemObj;
     } else if (itemObj) {
       itemText = typeof formatItemString === 'function' ? formatItemString(itemObj.tipo, itemObj.nome) : itemObj.nome;
       copyText = itemObj.nome;
-      
+
       if (itemObj.presente) {
         presenteText = `<span style="color:var(--accent-light); font-size:12px; margin-left:8px; background: rgba(142,68,255,0.15); padding: 2px 6px; border-radius: 6px; display:inline-flex; align-items:center; white-space:nowrap;">➡️ 🎁 Para: <span class="copyable-text" onclick="copiarTexto('${esc(itemObj.presente)}', 'Nick Presente', event)" style="margin:0 0 0 4px; padding:0; white-space:nowrap;">${esc(itemObj.presente)}</span></span>`;
       }
-      
+
       let itemVb = Number(itemObj.vbucks) || 0;
       if (itemVb > 0) {
-         priceText = `<span style="color:#ffb74d; font-size:11px; margin-left:6px; background: rgba(255, 183, 77, 0.15); padding: 2px 6px; border-radius: 6px; font-weight:700; white-space:nowrap;">🪙 ${formatVBucks(itemVb)} VB</span>`;
+        priceText = `<span style="color:#ffb74d; font-size:11px; margin-left:6px; background: rgba(255, 183, 77, 0.15); padding: 2px 6px; border-radius: 6px; font-weight:700; white-space:nowrap;">🪙 ${formatVBucks(itemVb)} VB</span>`;
       }
 
       if (itemObj.contaEnvio && itemObj.contaEnvio !== "" && itemObj.contaEnvio !== contaPrincipal) {
-          linhaSubordinada = `<div style="font-size: 11.5px; color: var(--muted); margin-top: 3px; margin-left: 20px; font-style: italic;">↳ Enviado por: <span style="font-weight: 700; color: var(--accent-light);">${esc(itemObj.contaEnvio)}</span></div>`;
+        linhaSubordinada = `<div style="font-size: 11.5px; color: var(--muted); margin-top: 3px; margin-left: 20px; font-style: italic;">↳ Enviado por: <span style="font-weight: 700; color: var(--accent-light);">${esc(itemObj.contaEnvio)}</span></div>`;
       }
     }
-    
+
     return `
       <div style="margin-bottom: 8px; display: flex; flex-direction: column; line-height: 1.4;">
         <div style="display: flex; align-items: center; flex-wrap: wrap;">
@@ -266,7 +266,7 @@ function toggleBalancoFinanceiro() {
   const content = document.getElementById("financialBalanceContent");
   const arrow = document.getElementById("financialToggleArrow");
   const btn = document.getElementById("btnFinancialToggle");
-  
+
   if (content && arrow) {
     content.style.display = balancoAberto ? "block" : "none";
     arrow.textContent = balancoAberto ? "▴" : "▾";
@@ -278,16 +278,17 @@ function atualizarPreviewVBucks() {
   const badge = document.getElementById("valorVbucksPreview");
   if (!badge) return;
 
-  const inputQtd = document.getElementById("quantidadeInput");
-  const qtd = inputQtd ? (parseInt(inputQtd.value, 10) || 1) : 1;
-  
+  const container = document.getElementById("itensGroupContainer");
+  const inputsVb = container
+    ? Array.from(container.querySelectorAll('input[id^="itemVbucksInput_"]'))
+    : Array.from(document.querySelectorAll('input[id^="itemVbucksInput_"]'));
+
   let somaVb = 0;
-  for (let i = 0; i < qtd; i++) {
-    const itemVbInput = document.getElementById(`itemVbucksInput_${i}`);
-    if (itemVbInput && itemVbInput.value !== "") {
+  inputsVb.forEach(itemVbInput => {
+    if (itemVbInput && String(itemVbInput.value ?? "").trim() !== "") {
       somaVb += parseInt(itemVbInput.value, 10) || 0;
     }
-  }
+  });
 
   if (somaVb > 0) {
     badge.textContent = `🪙 ${somaVb.toLocaleString("pt-BR")} V-Bucks`;
@@ -297,13 +298,13 @@ function atualizarPreviewVBucks() {
   const input = document.getElementById("valorInput");
   let val = 0;
   if (input && input.value) {
-      let limpo = String(input.value).replace('R$', '').trim();
-      if (limpo.includes(',')) {
-          limpo = limpo.replace(/\./g, '').replace(',', '.');
-      }
-      val = parseFloat(limpo) || 0;
+    let limpo = String(input.value).replace('R$', '').trim();
+    if (limpo.includes(',')) {
+      limpo = limpo.replace(/\./g, '').replace(',', '.');
+    }
+    val = parseFloat(limpo) || 0;
   }
-  
+
   const vb = val > 0 && typeof valorParaVBucks === 'function' ? valorParaVBucks(val) : 0;
   badge.textContent = `🪙 ${vb.toLocaleString("pt-BR")} V-Bucks`;
 }
@@ -312,16 +313,16 @@ function atualizarPreviewVBucksEdicao() {
   const input = document.getElementById("editValorInput");
   const badge = document.getElementById("editVbucksPreview");
   if (!badge) return;
-  
+
   let val = 0;
   if (input && input.value) {
-      let limpo = String(input.value).replace('R$', '').trim();
-      if (limpo.includes(',')) {
-          limpo = limpo.replace(/\./g, '').replace(',', '.');
-      }
-      val = parseFloat(limpo) || 0;
+    let limpo = String(input.value).replace('R$', '').trim();
+    if (limpo.includes(',')) {
+      limpo = limpo.replace(/\./g, '').replace(',', '.');
+    }
+    val = parseFloat(limpo) || 0;
   }
-  
+
   const vb = val > 0 && typeof valorParaVBucks === 'function' ? valorParaVBucks(val) : 0;
   badge.textContent = `🪙 ${vb.toLocaleString("pt-BR")} V-Bucks`;
 }
@@ -333,21 +334,21 @@ function abrirModalConfirmacao(titulo, descricao, onConfirm) {
   const titleEl = document.getElementById("genericConfirmTitle");
   const descEl = document.getElementById("genericConfirmDesc");
   const okBtn = document.getElementById("genericConfirmOkBtn");
-  
+
   if (titleEl) titleEl.innerHTML = titulo;
   if (descEl) {
-      descEl.innerHTML = descricao; 
-      descEl.style.whiteSpace = "pre-wrap"; 
+    descEl.innerHTML = descricao;
+    descEl.style.whiteSpace = "pre-wrap";
   }
-  
+
   pendingConfirmCallback = onConfirm;
-  
+
   okBtn.onclick = () => {
     const cb = pendingConfirmCallback;
     fecharModalConfirmacao();
     if (typeof cb === "function") cb();
   };
-  
+
   if (modal) modal.style.display = "flex";
 }
 
@@ -376,56 +377,107 @@ function salvarValorBaseModal() {
   }
   state.valorBase100 = Math.round(valor * 100) / 100;
   if (typeof save === 'function') save();
+  recalcularValorSugeridoPorItem();
   fecharModalValorBase();
-  mostrarNotificacao(`Valor base alterado!`, "sucesso");
+  mostrarNotificacao("Valor base alterado!", "sucesso");
+}
+
+function calcularValorVendaPorRegras(vbucksTotal, itensVbucks = []) {
+  const vb = Number(vbucksTotal) || 0;
+  if (vb <= 0) return 0;
+
+  if (typeof calcularPrecoPorVbucks === "function") {
+    return Number(calcularPrecoPorVbucks(vb, itensVbucks).toFixed(2));
+  }
+
+  const modo = state?.modoPrecificacao || "padrao";
+  const basePadrao = Number(state?.valorBase100 ?? 2.5);
+  const baseNormal = Number(state?.volumeBaseNormal ?? state?.valorBase100 ?? 2.5);
+  const basePromo = Number(state?.volumeBasePromo ?? state?.valorBasePromo ?? 2.0);
+  const limite = Number(state?.volumeMeta ?? state?.limiteVolumePromo ?? 1500);
+  const regra = String(state?.modoAplicacaoDesconto || state?.modoVolumeRegra || "individual").toLowerCase();
+  const isIndividual = regra.includes("indivi") || regra.includes("item");
+
+  if (modo === "global_promo") {
+    const baseGlobal = Number(state?.valorBaseGlobal ?? basePadrao);
+    return Number(((vb / 100) * baseGlobal).toFixed(2));
+  }
+
+  if (modo === "volume_promo") {
+    if (isIndividual && Array.isArray(itensVbucks) && itensVbucks.length > 0) {
+      const total = itensVbucks.reduce((acc, itemVb) => {
+        const vItem = Number(itemVb) || 0;
+        const bItem = vItem >= limite ? basePromo : baseNormal;
+        return acc + (vItem / 100) * bItem;
+      }, 0);
+      return Number(total.toFixed(2));
+    }
+    const baseAcum = vb >= limite ? basePromo : baseNormal;
+    return Number(((vb / 100) * baseAcum).toFixed(2));
+  }
+
+  return Number(((vb / 100) * basePadrao).toFixed(2));
 }
 
 function recalcularValorSugeridoPorItem() {
-  const inputQtd = document.getElementById("quantidadeInput");
-  const qtd = inputQtd ? (parseInt(inputQtd.value, 10) || 1) : 1;
-  let somaVb = 0;
-  for (let i = 0; i < qtd; i++) {
-    const vbInput = document.getElementById(`itemVbucksInput_${i}`);
-    if (vbInput && vbInput.value !== "") {
-      somaVb += Number(vbInput.value) || 0;
-    }
-  }
+  const container = document.getElementById("itensGroupContainer");
+  const inputsVb = container
+    ? Array.from(container.querySelectorAll('input[id^="itemVbucksInput_"]'))
+    : Array.from(document.querySelectorAll('input[id^="itemVbucksInput_"]'));
 
+  const itensVbList = inputsVb
+    .filter(inp => String(inp.value ?? "").trim() !== "")
+    .map(inp => Number(inp.value) || 0);
+
+  const somaVb = itensVbList.reduce((acc, v) => acc + v, 0);
   const valorInput = document.getElementById("valorInput");
 
   if (somaVb > 0) {
-    const valorSugerido = typeof calcularPrecoInteligente === "function"
-      ? calcularPrecoInteligente(somaVb)
-      : (typeof calcularPrecoPorVbucks === "function"
-        ? calcularPrecoPorVbucks(somaVb)
-        : (somaVb / 100) * Number(state?.valorBase100 || 2.5));
-
+    const valorSugerido = calcularValorVendaPorRegras(somaVb, itensVbList);
     if (valorInput) {
-      valorInput.value = Number(valorSugerido).toFixed(2).replace(".", ",");
+      // Em <input type="number">, o padrão válido do DOM é ponto decimal (ex: "37.50")
+      valorInput.value = valorSugerido.toFixed(2);
       if (typeof ultimoValorSugeridoAuto !== "undefined") {
-        ultimoValorSugeridoAuto = Number(valorSugerido);
+        ultimoValorSugeridoAuto = valorSugerido;
       }
       valorInput.dispatchEvent(new Event("input", { bubbles: true }));
       valorInput.dispatchEvent(new Event("change", { bubbles: true }));
     }
-    if (typeof atualizarPreviewVBucks === "function") atualizarPreviewVBucks();
   } else if (valorInput) {
     valorInput.value = "";
-    if (typeof ultimoValorSugeridoAuto !== "undefined") ultimoValorSugeridoAuto = 0;
+    if (typeof ultimoValorSugeridoAuto !== "undefined") {
+      ultimoValorSugeridoAuto = 0;
+    }
     valorInput.dispatchEvent(new Event("input", { bubbles: true }));
     valorInput.dispatchEvent(new Event("change", { bubbles: true }));
-    if (typeof atualizarPreviewVBucks === "function") atualizarPreviewVBucks();
   }
+
+  atualizarPreviewVBucks();
 }
+
+["input", "change", "keyup"].forEach((evtName) => {
+  document.addEventListener(evtName, (e) => {
+    const el = e.target;
+    if (el && el.id && el.id.startsWith("itemVbucksInput_")) {
+      recalcularValorSugeridoPorItem();
+    }
+  });
+});
+
+document.addEventListener("change", (e) => {
+  if (e.target && e.target.id === "quantidadeInput") {
+    recalcularValorSugeridoPorItem();
+  }
+});
 
 function atualizarCamposItens(preserveValues = false) {
   const inputQtd = document.getElementById("quantidadeInput");
   const qtd = inputQtd ? (parseInt(inputQtd.value, 10) || 1) : 1;
   const container = document.getElementById("itensGroupContainer");
   if (!container) return;
-  
+
   const valoresSalvos = [];
-  
+
   if (preserveValues) {
     for (let i = 0; i < container.children.length; i++) {
       valoresSalvos.push({
@@ -434,19 +486,19 @@ function atualizarCamposItens(preserveValues = false) {
         vbucks: document.getElementById(`itemVbucksInput_${i}`)?.value || "",
         presente: document.getElementById(`itemPresenteInput_${i}`)?.value || "",
         enviadoAvulso: document.getElementById(`itemEnviadoAvulso_${i}`)?.value === "true",
-        contaEnvio: document.getElementById(`itemContaSelect_${i}`)?.value || "" 
+        contaEnvio: document.getElementById(`itemContaSelect_${i}`)?.value || ""
       });
     }
   }
-  
+
   while (valoresSalvos.length < qtd) {
     valoresSalvos.push({ tipo: "Traje", nome: "", vbucks: "", presente: "", enviadoAvulso: false, contaEnvio: "" });
   }
-  
+
   if (valoresSalvos.length > qtd) {
     valoresSalvos.length = qtd;
   }
-  
+
   atualizarCamposItensComDados(valoresSalvos);
 }
 
@@ -454,38 +506,38 @@ function atualizarCamposItensComDados(valoresSalvos) {
   const container = document.getElementById("itensGroupContainer");
   const inputQtd = document.getElementById("quantidadeInput");
   if (!container || !inputQtd) return;
-  
+
   const qtd = valoresSalvos.length;
   inputQtd.value = qtd;
 
   const categoriasArray = typeof CATEGORIAS_ITENS !== 'undefined' ? CATEGORIAS_ITENS : ["Traje", "Gesto", "Picareta", "Música", "Pacote", "Pacotão", "Asa-delta", "Envelopamento", "Calçado", "Acessório", "Carro", "Mascote", "Outro"];
-  
+
   container.innerHTML = Array.from({ length: qtd }, (_, i) => {
     const saved = valoresSalvos[i] || { tipo: "Traje", nome: "", vbucks: "", presente: "", enviadoAvulso: false, contaEnvio: "" };
     const optionsHtml = categoriasArray.map(c => `<option value="${c}" ${c === saved.tipo ? "selected" : ""}>${c}</option>`).join("");
-    
+
     const contasOptions = (state?.contas || []).filter(c => c.ativa).map(c => `<option value="${esc(c.nome)}" ${c.nome === saved.contaEnvio ? "selected" : ""}>${esc(c.nome)}</option>`).join("");
-    const seletorContaHtml = qtd >= 2 
+    const seletorContaHtml = qtd >= 2
       ? `<select id="itemContaSelect_${i}" style="padding: 4px 8px; font-size: 11px; border-radius: 6px; background: rgba(0,0,0,0.2); color: var(--accent-light); border: 1px solid rgba(142,68,255,0.3); outline: none; cursor: pointer; margin-left: 8px;" title="Selecione se este item for enviado de uma conta diferente">
            <option value="">Seguir Conta Principal</option>
            ${contasOptions}
          </select>`
       : `<input type="hidden" id="itemContaSelect_${i}" value="">`;
 
-    const botaoExcluirHtml = qtd > 1 
-      ? `<button type="button" class="btn-danger" style="padding: 0; width: 42px; height: 42px; display: flex; align-items: center; justify-content: center; border-radius: 8px; flex-shrink: 0;" onclick="removerItemEspecifico(${i})" title="Remover este item">✕</button>` 
+    const botaoExcluirHtml = qtd > 1
+      ? `<button type="button" class="btn-danger" style="padding: 0; width: 42px; height: 42px; display: flex; align-items: center; justify-content: center; border-radius: 8px; flex-shrink: 0;" onclick="removerItemEspecifico(${i})" title="Remover este item">✕</button>`
       : ``;
 
-    const botaoEnvioHtml = qtd >= 2 
+    const botaoEnvioHtml = qtd >= 2
       ? `
         <input type="hidden" id="itemEnviadoAvulso_${i}" value="${saved.enviadoAvulso ? "true" : "false"}">
         <button type="button" class="btn-gray" id="btnEnvioAvulso_${i}" style="padding: 0 10px; height: 42px; font-size: 11px; font-weight: 700; border-radius: 8px; white-space: nowrap; flex-shrink: 0; ${saved.enviadoAvulso ? "background: var(--green); border-color: var(--green); color: #fff;" : "background: rgba(142,68,255,0.2); border-color: rgba(142,68,255,0.4); color: var(--accent-light);"}" onclick="typeof dispararEnvioItemAvulso === 'function' ? dispararEnvioItemAvulso(${i}) : null" ${saved.enviadoAvulso ? "disabled" : ""} title="Disparar timer apenas deste item agora">${saved.enviadoAvulso ? "🚀 Enviado!" : "🚀 Enviar"}</button>
-      ` 
+      `
       : `<input type="hidden" id="itemEnviadoAvulso_${i}" value="false">`;
-    
+
     return `
     <div class="item-picker-box" style="margin-bottom: 8px; width: 100%;">
-      
+
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 6px;">
         <div style="display:flex; align-items:center;">
           <label style="font-size:12px; font-weight:bold; margin:0;">Item ${i + 1}</label>
@@ -495,7 +547,7 @@ function atualizarCamposItensComDados(valoresSalvos) {
 
       <div class="item-picker-row" style="display: flex; gap: 8px; align-items: center; flex-wrap: nowrap;">
         <select class="item-type-select" id="itemTypeSelect_${i}" style="flex: 1.1; min-width: 90px; padding: 10px;">${optionsHtml}</select>
-        
+
         <div style="position: relative; flex: 2.2; min-width: 130px;">
           <input class="item-name-input" id="itemNameInput_${i}" type="text" maxlength="120" placeholder="Item Vendido" style="width: 100%; padding: 10px;" oninput="typeof buscarSugestoesItem === 'function' ? buscarSugestoesItem(this.value, ${i}) : null" autocomplete="off" value="${saved.nome.replace(/"/g, '&quot;')}">
           <div id="itemSuggestions_${i}" class="autocomplete-dropdown"></div>
@@ -532,7 +584,7 @@ function iniciarArrasteConta(e, index) {
 }
 
 function permitirSoltarConta(e) {
-  e.preventDefault(); 
+  e.preventDefault();
   e.dataTransfer.dropEffect = "move";
   e.currentTarget.style.transform = "scale(1.01) translateY(-2px)";
   e.currentTarget.style.background = "rgba(142,68,255,0.15)";
@@ -564,7 +616,7 @@ function fimArrasteConta(e) {
   e.target.style.opacity = "1";
   e.target.style.border = "";
   contaSendoArrastadaIndex = null;
-  if (typeof render === 'function') render(); 
+  if (typeof render === 'function') render();
 }
 
 function render() {
@@ -597,7 +649,7 @@ function render() {
   const inputValorPromoVolume = document.getElementById("inputValorPromoVolume");
   const inputLimiteVolume = document.getElementById("inputLimiteVolume");
   const selectModoVolume = document.getElementById("selectModoVolumeRegra");
-  
+
   if (configVolumeWrapper) {
     if (modoAtual === 'volume_promo') {
       configVolumeWrapper.style.display = "block";
@@ -622,10 +674,10 @@ function render() {
       if (arrow) arrow.textContent = "▾";
     }
   }
-  
+
   const tSessao = typeof totais === 'function' ? totais() : {};
   if (document.getElementById("totalGeral")) document.getElementById("totalGeral").textContent = maskMoney(money((state.vendas || []).reduce((a, v) => a + Number(v.valor || 0), 0)));
-  
+
   const valorTotalPreVendas = (state.agendamentos || []).reduce((acc, a) => acc + Number(a.valor || 0), 0);
   const sessaoInicio = state.sessaoIniciadaEm || 0;
   const valorSessaoPreVendas = (state.agendamentos || [])
@@ -638,31 +690,31 @@ function render() {
   if (elSessaoTopo) elSessaoTopo.textContent = `Na sessão: ${maskMoney(money(valorSessaoPreVendas))}`;
 
   if (document.getElementById("qtdVendas")) document.getElementById("qtdVendas").textContent = `${(state.vendas || []).length} (${(state.vendas || []).reduce((a, v) => a + (Number(v.quantidade) || 1), 0)} itens)`;
-  
+
   let top = "—", tv = 0;
   Object.entries(tSessao).forEach(([n, v]) => {
     if (v > tv) { top = n; tv = v; }
   });
   if (document.getElementById("topConta")) document.getElementById("topConta").textContent = tv ? `${top} — ${maskMoney(money(tv))}` : "—";
-  
+
   const sel = document.getElementById("contaSelect");
   if (sel) {
     const old = sel.value;
     sel.innerHTML = (state.contas || []).filter(c => c.ativa).map(c => `<option value="${esc(c.nome)}">${esc(c.nome)}</option>`).join("");
     if ([...sel.options].some(o => o.value === old)) sel.value = old;
   }
-  
+
   if (typeof renderContasCards === 'function') renderContasCards(tSessao);
-  
+
   if (document.getElementById("contas")) {
     document.getElementById("contas").innerHTML = (state.contas || []).map((c, i) => {
-      
+
       let htmlBancoDisplay = "";
       const bancoVinculado = (state.bancos || []).find(b => b.id === c.bancoId);
       if (bancoVinculado) {
-          htmlBancoDisplay = `<div style="font-size: 11px; margin-top: 4px; color: var(--accent-light); font-weight: bold;">🏦 Recebe por: ${esc(bancoVinculado.nome)}</div>`;
+        htmlBancoDisplay = `<div style="font-size: 11px; margin-top: 4px; color: var(--accent-light); font-weight: bold;">🏦 Recebe por: ${esc(bancoVinculado.nome)}</div>`;
       } else {
-          htmlBancoDisplay = `<div style="font-size: 11px; margin-top: 4px; color: var(--danger); font-weight: bold;">⚠️ Sem Banco Vinculado</div>`;
+        htmlBancoDisplay = `<div style="font-size: 11px; margin-top: 4px; color: var(--danger); font-weight: bold;">⚠️ Sem Banco Vinculado</div>`;
       }
 
       return `
@@ -693,10 +745,10 @@ function render() {
       </div>`;
     }).join("");
   }
-  
+
   const totalHistorico = (state.historicoVendas || []).reduce((s, v) => s + Number(v.valor || 0), 0);
   if (document.getElementById("historicoQtdTotal")) document.getElementById("historicoQtdTotal").textContent = `${(state.historicoVendas || []).length} pedidos · ${(state.historicoVendas || []).reduce((s, v) => s + (Number(v.quantidade) || 1), 0)} itens enviados`;
-  
+
   const leftContainer = document.querySelector(".history-total-card > div:first-child");
   if (leftContainer) {
     leftContainer.style.textAlign = "center";
@@ -723,7 +775,7 @@ function render() {
 
   const headerActions = document.querySelector(".header-actions-bar");
   if (headerActions) {
-    headerActions.style.alignItems = "stretch"; 
+    headerActions.style.alignItems = "stretch";
     if (!document.getElementById("eyeToggleValoresHeader")) {
       const eyeBtnHeader = document.createElement("button");
       eyeBtnHeader.id = "eyeToggleValoresHeader";
@@ -743,19 +795,19 @@ function render() {
     const wrapper = document.createElement("div");
     wrapper.style.display = "flex";
     wrapper.style.gap = "8px";
-    wrapper.style.alignItems = "stretch"; 
+    wrapper.style.alignItems = "stretch";
     btnNovaSessao.style.marginLeft = "0";
     wrapper.style.marginLeft = "auto";
-    
+
     parent.insertBefore(wrapper, btnNovaSessao);
-    
+
     const eyeBtnSessao = document.createElement("button");
     eyeBtnSessao.id = "eyeToggleValoresSessao";
     eyeBtnSessao.className = "btn-gray";
     eyeBtnSessao.style.cssText = "padding: 0; font-size: 16px; width: 40px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; border-radius: 10px;";
     eyeBtnSessao.title = "Ocultar/Mostrar Valores Globalmente";
     eyeBtnSessao.onclick = toggleOcultarValores;
-    
+
     wrapper.appendChild(eyeBtnSessao);
     wrapper.appendChild(btnNovaSessao);
   }
@@ -767,98 +819,8 @@ function render() {
   }
 
   if (document.getElementById("lixeiraBtn")) document.getElementById("lixeiraBtn").textContent = `🗑️ Lixeira (${(state.lixeiraVendas || []).length})`;
-  
+
   if (typeof renderizarResumoPeriodos === 'function') renderizarResumoPeriodos();
   if (typeof renderizarListaHistorico === 'function') renderizarListaHistorico();
   if (abaHistoricoAtiva === 'agendamentos' && typeof renderizarAgendamentos === 'function') renderizarAgendamentos();
-
-  // ========================================================
-// INTEGRAÇÃO DIRETA: V-BUCKS DO ITEM -> VALOR EM R$
-// ========================================================
-
-function calcularValorVendaPorRegras(vbucksTotal, itensVbucks = []) {
-  const vb = Number(vbucksTotal) || 0;
-  if (vb <= 0) return 0;
-
-  if (typeof calcularPrecoPorVbucks === "function") {
-    return Number(calcularPrecoPorVbucks(vb, itensVbucks).toFixed(2));
-  }
-
-  const modo = state?.modoPrecificacao || "padrao";
-  const basePadrao = Number(state?.valorBase100 || 2.5);
-  const baseNormal = Number(state?.volumeBaseNormal ?? state?.valorBase100 ?? 2.5);
-  const basePromo = Number(state?.volumeBasePromo ?? state?.valorBasePromo ?? 2.0);
-  const limite = Number(state?.volumeMeta ?? state?.limiteVolumePromo ?? 1500);
-  const regra = String(state?.modoAplicacaoDesconto || state?.modoVolumeRegra || "individual").toLowerCase();
-  const isIndividual = regra.includes("indivi") || regra.includes("item");
-
-  if (modo === "global_promo") {
-    const baseGlobal = Number(state?.valorBaseGlobal || basePadrao);
-    return Number(((vb / 100) * baseGlobal).toFixed(2));
-  }
-
-  if (modo === "volume_promo") {
-    if (isIndividual && Array.isArray(itensVbucks) && itensVbucks.length > 0) {
-      const total = itensVbucks.reduce((acc, itemVb) => {
-        const vItem = Number(itemVb) || 0;
-        const bItem = vItem >= limite ? basePromo : baseNormal;
-        return acc + (vItem / 100) * bItem;
-      }, 0);
-      return Number(total.toFixed(2));
-    }
-    const baseAcum = vb >= limite ? basePromo : baseNormal;
-    return Number(((vb / 100) * baseAcum).toFixed(2));
-  }
-
-  return Number(((vb / 100) * basePadrao).toFixed(2));
-}
-
-function recalcularValorSugeridoPorItem() {
-  const container = document.getElementById("itensGroupContainer");
-  const inputsVb = container
-    ? Array.from(container.querySelectorAll('input[id^="itemVbucksInput_"]'))
-    : [];
-
-  const itensVbList = inputsVb
-    .filter((inp) => inp.value !== "")
-    .map((inp) => Number(inp.value) || 0);
-
-  const somaVb = itensVbList.reduce((acc, v) => acc + v, 0);
-  const valorInput = document.getElementById("valorInput");
-
-  if (somaVb > 0) {
-    const valorSugerido = calcularValorVendaPorRegras(somaVb, itensVbList);
-    if (valorInput) {
-      valorInput.value = valorSugerido.toFixed(2).replace(".", ",");
-      if (typeof ultimoValorSugeridoAuto !== "undefined") {
-        ultimoValorSugeridoAuto = valorSugerido;
-      }
-      valorInput.dispatchEvent(new Event("input", { bubbles: true }));
-      valorInput.dispatchEvent(new Event("change", { bubbles: true }));
-    }
-  } else if (valorInput) {
-    valorInput.value = "";
-    if (typeof ultimoValorSugeridoAuto !== "undefined") {
-      ultimoValorSugeridoAuto = 0;
-    }
-    valorInput.dispatchEvent(new Event("input", { bubbles: true }));
-    valorInput.dispatchEvent(new Event("change", { bubbles: true }));
-  }
-
-  if (typeof atualizarPreviewVBucks === "function") {
-    atualizarPreviewVBucks();
-  }
-}
-
-document.addEventListener("input", (e) => {
-  if (e.target && e.target.id && e.target.id.startsWith("itemVbucksInput_")) {
-    recalcularValorSugeridoPorItem();
-  }
-});
-
-document.addEventListener("change", (e) => {
-  if (e.target && (e.target.id.startsWith("itemVbucksInput_") || e.target.id === "quantidadeInput")) {
-    recalcularValorSugeridoPorItem();
-  }
-});
 }

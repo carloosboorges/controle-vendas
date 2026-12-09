@@ -1,329 +1,621 @@
-// ========================================================
-// MÓDULO DE CONTAS (Gerenciamento e Renderização)
-// ========================================================
+// ==========================================
+// MÓDULO DE CORE (Estado Global e Utilitários)
+// ==========================================
 
-const EPIC_SVG = `<svg viewBox="0 0 512 512" width="16" height="16" style="vertical-align: middle; fill: currentColor;"><path d="M296.6 42.1l-104 22c-9.1 1.9-15.6 9.8-15.6 19v136.2l-62.8-13.4c-9.1-1.9-17.5 4.3-19.4 13.4l-14 65.5c-1.9 9.1 4.3 17.5 13.4 19.4l63.5 13.5v157c0 8.8 6.4 16.5 15.2 17.7l126.8 17.7c8.3 1.2 16.4-5.3 16.4-13.7V61.1c-.1-11.4-10-20-21.5-19zm-5.8 406L195.5 435V111l95.3-20.2v357.3z"/></svg>`;
-const XBOX_SVG = `<svg viewBox="0 0 512 512" width="16" height="16" style="vertical-align: middle; fill: #4ade80;"><path d="M256 0C114.6 0 0 114.6 0 256s114.6 256 256 256 256-114.6 256-256S397.4 0 256 0zM116.8 402.9c-29.2-22.3-51.5-52.6-63.5-87.3-6.2-18-9-37.4-8-56.9 1.6-32.5 13.3-63.1 32.8-88.7 13.8-18.1 31.6-33.1 51.5-44.1l11.4-6.4 3.7 12.6c5.2 18.2 15.6 34.6 29.8 47.7 20.3 18.7 48.7 27.6 77.2 27.1 27.7-.5 54.3-10.7 73.6-30 13.3-13.3 23-30 27.7-48.4l3.5-13.7 12.3 6.9c19.3 10.9 36.6 25.4 50.3 42.9 23.3 29.8 35.8 66 35.1 103-.6 30-10 59.2-26.6 84.1-15.5 23.3-36.6 42.6-61.2 56l-14 7.6-6.4-14.5c-15.5-35.3-43.2-64-78.6-80.8-21.5-10.2-45.6-15.4-69.6-15-28.7.4-56.8 8.6-80.8 23.7-27.1 17.1-48.3 42.4-60.5 72.1l-5.3 12.8-13.5-9.8z"/></svg>`;
+const SUPABASE_URL = "https://oyitmutmtvuoynwhiymy.supabase.co";
+const SUPABASE_KEY = "sb_publishable_6e1fQtQfhVa8LjWUbdPrJw_IwhhxLRF";
+const CATEGORIAS_ITENS = ["Traje", "Gesto", "Picareta", "Música", "Pacote", "Pacotão", "Asa-delta", "Envelopamento", "Calçado", "Acessório", "Carro", "Mascote", "Outro"];
+const MARGEM_LUCRO = 100 / 310;
+const MARGEM_CUSTO = 210 / 310;
 
-let contasAberto = false;
-let abaContasAtiva = 'geral'; 
+let ultimoValorSugeridoAuto = 0;
 
-function mudarAbaContas(aba) {
-  abaContasAtiva = aba;
-  const btnGeral = document.getElementById('tabContasGeral');
-  const btnAcessos = document.getElementById('tabContasAcessos');
-  
-  if (btnGeral && btnAcessos) {
-    if (aba === 'geral') {
-      btnGeral.style.cssText = "padding: 6px 14px; font-size: 12px; border-radius: 8px; font-weight: bold; background: rgba(142,68,255,0.2); border: 1px solid var(--accent-light); color: #fff; cursor: pointer; outline: none; transition: all 0.2s;";
-      btnAcessos.style.cssText = "padding: 6px 14px; font-size: 12px; border-radius: 8px; font-weight: bold; background: transparent; border: 1px solid transparent; color: var(--muted); cursor: pointer; outline: none; transition: all 0.2s;";
-    } else {
-      btnAcessos.style.cssText = "padding: 6px 14px; font-size: 12px; border-radius: 8px; font-weight: bold; background: rgba(16,124,16,0.2); border: 1px solid #4ade80; color: #fff; cursor: pointer; outline: none; transition: all 0.2s;";
-      btnGeral.style.cssText = "padding: 6px 14px; font-size: 12px; border-radius: 8px; font-weight: bold; background: transparent; border: 1px solid transparent; color: var(--muted); cursor: pointer; outline: none; transition: all 0.2s;";
-    }
+const TABELA_PRECOS_ESPECIAIS = {};
+
+const DADOS_DEMO = {
+  contas: [
+    { nome: "Putz0101", ativa: true, usadas: 0, vbucks: 10000 },
+    { nome: "Putz0202", ativa: true, usadas: 0, vbucks: 8500 }
+  ],
+  bancos: [],
+  vendas: [],
+  reservas: [],
+  valorBase100: 2.5,
+  valorBaseGlobal: 2.5,
+  volumeBaseNormal: 2.5,
+  volumeBasePromo: 2.00,
+  valorBasePromo: 2.00,
+  modoPrecificacao: "padrao",
+  volumeMeta: 1500,
+  limiteVolumePromo: 1500,
+  modoVolumeRegra: "individual",
+  modoAplicacaoDesconto: "individual",
+  historicoVendas: [],
+  lixeiraVendas: [],
+  apoiadorRegistros: {},
+  clientesInfo: {},
+  agendamentos: []
+};
+
+let currentUser = null;
+let authToken = localStorage.getItem("vendas_auth_token") || null;
+let refreshToken = localStorage.getItem("vendas_refresh_token") || null;
+let state = null;
+
+const syncChannel = new BroadcastChannel('putz_sync_channel');
+
+syncChannel.onmessage = (event) => {
+  if (event.data === 'update' && currentUser) {
+    sincronizarSilencioso();
   }
-  if (typeof renderContasCards === 'function') renderContasCards();
-}
+};
 
-function toggleGerenciarContas() {
-  contasAberto = !contasAberto;
-  const content = document.getElementById("contasContent");
-  const arrow = document.getElementById("contasToggleArrow");
-  if (content && arrow) {
-    content.style.display = contasAberto ? "block" : "none";
-    arrow.textContent = contasAberto ? "▴" : "▾";
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && currentUser) {
+    sincronizarSilencioso();
   }
+});
+
+function parseDataBR(str) {
+  if (!str) return 0;
+  const partes = str.split('/');
+  if (partes.length !== 3) return 0;
+  return new Date(partes[2], partes[1] - 1, partes[0]).setHours(0, 0, 0, 0);
 }
 
-function preencherSelectBancos(selectId, bancoSelecionado) {
-    const selectElement = document.getElementById(selectId);
-    if (selectElement) {
-        let options = '<option value="">⚠️ Nenhum Banco Fixo</option>';
-        if (state && state.bancos && state.bancos.length > 0) {
-            state.bancos.forEach(b => {
-                const nomeSeguro = typeof esc === 'function' ? esc(b.nome) : b.nome;
-                const isSelected = bancoSelecionado === b.id ? 'selected' : '';
-                options += `<option value="${b.id}" ${isSelected}>${nomeSeguro}</option>`;
-            });
-        }
-        selectElement.innerHTML = options;
-    }
+function obterDataHojeFormatada() {
+  const agora = new Date();
+  return `${String(agora.getDate()).padStart(2, "0")}/${String(agora.getMonth() + 1).padStart(2, "0")}/${agora.getFullYear()}`;
 }
 
-function abrirModalAddConta() {
-  document.getElementById("novaContaNomeInput").value = "";
-  document.getElementById("novaContaVbucksInput").value = "0";
-  document.getElementById("novaContaEmailInput").value = "";
-  document.getElementById("novaContaSenhaInput").value = "";
-  
-  if(document.getElementById("novaContaEmailXboxInput")) document.getElementById("novaContaEmailXboxInput").value = "";
-  if(document.getElementById("novaContaSenhaXboxInput")) document.getElementById("novaContaSenhaXboxInput").value = "";
-
-  preencherSelectBancos("novaContaBancoSelect", ""); 
-
-  if (document.getElementById("addContaModal")) document.getElementById("addContaModal").style.display = "flex";
+function money(v) {
+  return (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 
-function fecharModalAddConta() {
-  if (document.getElementById("addContaModal")) document.getElementById("addContaModal").style.display = "none";
+function formatVBucks(v) {
+  return Math.max(0, Math.round(Number(v) || 0)).toLocaleString("pt-BR");
 }
 
-function salvarNovaContaModal() {
-  const nome = document.getElementById("novaContaNomeInput")?.value.trim();
-  const vbucks = parseInt(String(document.getElementById("novaContaVbucksInput")?.value || "0").replace(/\D/g, ""), 10) || 0;
-  const email = document.getElementById("novaContaEmailInput")?.value.trim() || "";
-  const senha = document.getElementById("novaContaSenhaInput")?.value.trim() || "";
-  
-  const bancoId = document.getElementById("novaContaBancoSelect")?.value || "";
-  const emailXbox = document.getElementById("novaContaEmailXboxInput")?.value.trim() || "";
-  const senhaXbox = document.getElementById("novaContaSenhaXboxInput")?.value.trim() || "";
-  
-  if (!nome) {
-    if (typeof mostrarNotificacao === 'function') mostrarNotificacao("Digite o nome da conta.", "erro");
+function esc(s) {
+  return String(s || "").replace(/[&<>"']/g, m => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#039;"
+  }[m]));
+}
+
+function mostrarNotificacao(msg, tipo = "info") {
+  const container = document.getElementById("toastContainer");
+  if (!container) return;
+
+  const toast = document.createElement("div");
+  toast.className = `toast ${tipo === "sucesso" ? "toast-success" : tipo === "erro" ? "toast-error" : ""}`;
+  toast.textContent = msg;
+  container.appendChild(toast);
+
+  setTimeout(() => {
+    toast.style.transition = "opacity 0.3s ease, transform 0.3s ease";
+    toast.style.opacity = "0";
+    toast.style.transform = "translateX(30px)";
+    setTimeout(() => toast.remove(), 300);
+  }, 3500);
+}
+
+async function copiarTexto(texto, tipoLabel = "Texto", evento = null) {
+  if (evento) {
+    evento.preventDefault();
+    evento.stopPropagation();
+  }
+
+  if (!texto || texto === "—") {
+    mostrarNotificacao(`Não há ${tipoLabel} para copiar!`, "erro");
     return;
   }
-  
-  if (!state.contas) state.contas = [];
-  state.contas.push({ nome, ativa: false, vbucks: Number(vbucks) || 0, bancoId, email, senha, emailXbox, senhaXbox });
-  
-  if (typeof save === 'function') save();
-  fecharModalAddConta();
-  if (typeof mostrarNotificacao === 'function') mostrarNotificacao(`Conta ${nome} adicionada!`, "sucesso");
-  if (typeof render === 'function') render();
-}
 
-function abrirModalEditConta(i) {
-  const conta = state.contas[i];
-  if (!conta) return;
-  
-  document.getElementById("editContaIndex").value = i;
-  document.getElementById("editContaNomeInput").value = conta.nome;
-  document.getElementById("editContaVbucksInput").value = Number(conta.vbucks) || 0;
-  document.getElementById("editContaSomarVbucksInput").value = "";
-  document.getElementById("editContaEmailInput").value = conta.email || "";
-  document.getElementById("editContaSenhaInput").value = conta.senha || "";
-  
-  if(document.getElementById("editContaEmailXboxInput")) document.getElementById("editContaEmailXboxInput").value = conta.emailXbox || "";
-  if(document.getElementById("editContaSenhaXboxInput")) document.getElementById("editContaSenhaXboxInput").value = conta.senhaXbox || "";
-  
-  preencherSelectBancos("editContaBancoSelect", conta.bancoId || "");
+  const msgSucesso = () => {
+    if (tipoLabel === 'E-mail') mostrarNotificacao("📋 E-mail copiado!", "sucesso");
+    else if (tipoLabel === 'Senha') mostrarNotificacao("📋 Senha copiada!", "sucesso");
+    else mostrarNotificacao(`📋 ${tipoLabel} copiado: "${texto}"`, "sucesso");
+  };
 
-  if (document.getElementById("editContaModal")) document.getElementById("editContaModal").style.display = "flex";
-}
+  const forceCopy = () => {
+    try {
+      const t = document.createElement("textarea");
+      t.value = texto;
+      t.style.position = "fixed";
+      t.style.opacity = "0";
+      document.body.appendChild(t);
+      t.focus();
+      t.select();
+      const worked = document.execCommand("copy");
+      document.body.removeChild(t);
+      if (worked) msgSucesso();
+      else mostrarNotificacao("Não foi possível copiar.", "erro");
+    } catch (err) {
+      mostrarNotificacao("Não foi possível copiar.", "erro");
+    }
+  };
 
-function fecharModalEditConta() {
-  if (document.getElementById("editContaModal")) document.getElementById("editContaModal").style.display = "none";
-}
-
-function somarPacoteRapido(qtd) {
-  const saldoInput = document.getElementById("editContaVbucksInput");
-  if (!saldoInput) return;
-  saldoInput.value = (parseInt(String(saldoInput.value || "0").replace(/\D/g, ""), 10) || 0) + qtd;
-  if (typeof mostrarNotificacao === 'function') mostrarNotificacao(`+${qtd.toLocaleString("pt-BR")} VB somados!`, "sucesso");
-}
-
-function aplicarSomaVbucksModal() {
-  const saldoInput = document.getElementById("editContaVbucksInput");
-  const somarInput = document.getElementById("editContaSomarVbucksInput");
-  const valorSomar = parseInt(String(somarInput?.value || "0").replace(/\D/g, ""), 10) || 0;
-  
-  if (valorSomar > 0) {
-    saldoInput.value = (parseInt(String(saldoInput.value || "0").replace(/\D/g, ""), 10) || 0) + valorSomar;
-    somarInput.value = "";
-    if (typeof mostrarNotificacao === 'function') mostrarNotificacao(`+${valorSomar.toLocaleString("pt-BR")} VB somados!`, "sucesso");
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(texto);
+      msgSucesso();
+    } catch (e) {
+      forceCopy();
+    }
+  } else {
+    forceCopy();
   }
 }
 
-function salvarEdicaoContaModal() {
-  const i = parseInt(document.getElementById("editContaIndex").value, 10);
-  const conta = state.contas[i];
-  if (!conta) return;
-  
-  const novoNome = document.getElementById("editContaNomeInput").value.trim();
-  const novoVbucks = parseInt(String(document.getElementById("editContaVbucksInput").value || "0").replace(/\D/g, ""), 10);
-  const novoEmail = document.getElementById("editContaEmailInput").value.trim();
-  const novaSenha = document.getElementById("editContaSenhaInput").value.trim();
-  
-  const novoBancoId = document.getElementById("editContaBancoSelect")?.value || "";
-  const novoEmailXbox = document.getElementById("editContaEmailXboxInput")?.value.trim() || "";
-  const novaSenhaXbox = document.getElementById("editContaSenhaXboxInput")?.value.trim() || "";
-  
-  if (!novoNome) return;
-  
-  conta.nome = novoNome;
-  conta.vbucks = Number(novoVbucks) || 0;
-  conta.email = novoEmail;
-  conta.senha = novaSenha;
-  
-  conta.bancoId = novoBancoId;
-  conta.emailXbox = novoEmailXbox;
-  conta.senhaXbox = novaSenhaXbox;
-  
-  if (typeof save === 'function') save();
-  fecharModalEditConta();
-  if (typeof mostrarNotificacao === 'function') mostrarNotificacao("Conta atualizada!", "sucesso");
-  if (typeof render === 'function') render();
-}
+function mascaraTelefone(e) {
+  let input = e.target;
+  let numeros = input.value.replace(/\D/g, "");
 
-function confirmarRemoverTimerEspecifico(index, numeroVenda, nomeConta) {
-  if (typeof abrirModalConfirmacao === 'function') {
-      abrirModalConfirmacao(
-        "⏱️ Remover Timer",
-        `Tem certeza que deseja excluir o timer da Venda ${numeroVenda} da conta ${nomeConta}?`,
-        () => {
-          if (typeof removerTimerEspecifico === "function") {
-            removerTimerEspecifico(index);
-          }
-        }
-      );
+  if (!numeros) {
+    input.value = "";
+    return;
+  }
+
+  if (numeros.length === 11 && numeros[2] === '9' && !numeros.startsWith("55")) {
+    numeros = "55" + numeros;
+  }
+
+  if (numeros.startsWith("55")) {
+    numeros = numeros.substring(0, 13);
+    let formatted = "+" + numeros.substring(0, 2);
+    if (numeros.length > 2) formatted += " (" + numeros.substring(2, 4);
+    if (numeros.length > 4) formatted += ") " + numeros.substring(4, 9);
+    if (numeros.length > 9) formatted += "-" + numeros.substring(9, 13);
+    input.value = formatted;
+  } else {
+    input.value = "+" + numeros;
   }
 }
 
-function atualizarRelogios() {
-  if (!state || !state.contas) return;
-  if (abaContasAtiva === 'acessos') return; 
-  
-  let precisaAtualizarTudo = false;
-  if (typeof limparReservasExpiradas === 'function') {
-      if (limparReservasExpiradas()) {
-          precisaAtualizarTudo = true;
+async function sincronizarSilencioso() {
+  try {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/app_state?id=eq.1&select=*`, {
+      headers: {
+        "apikey": SUPABASE_KEY,
+        "Authorization": `Bearer ${SUPABASE_KEY}`
       }
-  }
-  
-  if (precisaAtualizarTudo) {
-      if (typeof renderContasCards === 'function') renderContasCards();
+    });
+    const rows = await res.json();
+    if (Array.isArray(rows) && rows.length > 0 && rows[0].data) {
+      state = rows[0].data;
+      sanitizarDados();
       if (typeof render === 'function') render();
-      return;
+    }
+  } catch (err) {
+    console.error("Erro na sincronização silenciosa", err);
+  }
+}
+
+function sanitizarDados() {
+  if (!state) return;
+  if (!Array.isArray(state.vendas)) state.vendas = [];
+  if (!Array.isArray(state.reservas)) state.reservas = [];
+  if (!Array.isArray(state.historicoVendas)) state.historicoVendas = [];
+  if (!Array.isArray(state.lixeiraVendas)) state.lixeiraVendas = [];
+
+  if (!Array.isArray(state.bancos)) {
+    state.bancos = [];
   }
 
-  (state.contas || []).filter(c => c.ativa).forEach(c => {
-    const idLimpo = c.nome.replace(/\s+/g, '-');
-    const container = document.getElementById(`timers-conta-${idLimpo}`);
-    if (container) {
-      const reservasAtivas = (state.reservas || []).filter(r => r.conta === c.nome && r.expiresAt > Date.now());
-      const tempos = reservasAtivas.map((r, n) => `<div class="timer-line"><span>Venda ${n + 1}: ${tempoRestante(r.expiresAt - Date.now())}</span><button type="button" class="btn-danger timer-remove-btn" onclick="confirmarRemoverTimerEspecifico(${state.reservas.indexOf(r)}, ${n + 1}, '${esc(c.nome).replace(/'/g, "\\'")}')">✕</button></div>`);
-      container.innerHTML = tempos.length ? tempos.join("") : "";
+  state.bancos = state.bancos.filter(b => b.nome !== 'PicPay' && b.nome !== 'Nubank' && b.nome !== 'PIX Nubank (Principal)' && b.nome !== 'PIX Inter (Secundário)');
+
+  if (!state.apoiadorRegistros) state.apoiadorRegistros = {};
+  if (!state.clientesInfo) state.clientesInfo = {};
+  if (!Array.isArray(state.agendamentos)) state.agendamentos = [];
+  if (!state.sessaoIniciadaEm) state.sessaoIniciadaEm = Date.now();
+  if (!state.modoPrecificacao) state.modoPrecificacao = "padrao";
+
+  const limiteSalvo = Number(state.volumeMeta ?? state.limiteVolumePromo ?? 1500) || 1500;
+  state.volumeMeta = limiteSalvo;
+  state.limiteVolumePromo = limiteSalvo;
+
+  const promoSalvo = Number(state.volumeBasePromo ?? state.valorBasePromo ?? 2.00) || 2.00;
+  state.volumeBasePromo = promoSalvo;
+  state.valorBasePromo = promoSalvo;
+
+  const normalSalvo = Number(state.volumeBaseNormal ?? state.valorBase100 ?? 2.5) || 2.5;
+  state.volumeBaseNormal = normalSalvo;
+
+  if (state.valorBaseGlobal === undefined || Number.isNaN(Number(state.valorBaseGlobal))) {
+    state.valorBaseGlobal = Number(state.valorBase100 ?? 2.5) || 2.5;
+  }
+
+  const regraSalva = state.modoAplicacaoDesconto || state.volumeModoAplicacao || state.modoVolumeRegra || "individual";
+  const regraNormalizada = String(regraSalva).toLowerCase().includes("acum") ? "acumulado" : "individual";
+  state.modoVolumeRegra = regraNormalizada;
+  state.modoAplicacaoDesconto = regraNormalizada;
+}
+
+function sincronizarDadosCliente(nome, whatsapp, tiktok) {
+  if (!nome) return;
+  const nomeTrim = String(nome).trim();
+
+  if (!state.clientesInfo) state.clientesInfo = {};
+  if (!state.clientesInfo[nomeTrim]) state.clientesInfo[nomeTrim] = {};
+
+  if (whatsapp) state.clientesInfo[nomeTrim].whatsapp = whatsapp;
+  if (tiktok) state.clientesInfo[nomeTrim].tiktok = tiktok;
+}
+
+async function save() {
+  sanitizarDados();
+  if (typeof render === 'function') render();
+
+  const footer = document.getElementById("statusFooter");
+  if (!currentUser) return;
+
+  try {
+    if (footer) footer.textContent = "☁️ Salvando na nuvem...";
+    await fetch(`${SUPABASE_URL}/rest/v1/app_state`, {
+      method: "POST",
+      headers: {
+        "apikey": SUPABASE_KEY,
+        "Authorization": `Bearer ${SUPABASE_KEY}`,
+        "Content-Type": "application/json",
+        "Prefer": "resolution=merge-duplicates"
+      },
+      body: JSON.stringify({
+        id: 1,
+        data: state,
+        updated_at: new Date().toISOString()
+      })
+    });
+
+    if (footer) footer.textContent = `🟢 Conectado à Nuvem (Admin: ${currentUser.email})`;
+    syncChannel.postMessage('update');
+  } catch (err) {
+    if (footer) footer.textContent = "⚠️ Erro ao salvar na nuvem";
+  }
+}
+
+async function renovarTokenSupabase() {
+  const storedRefresh = localStorage.getItem("vendas_refresh_token");
+  if (!storedRefresh) return false;
+
+  try {
+    const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
+      method: "POST",
+      headers: {
+        "apikey": SUPABASE_KEY,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ refresh_token: storedRefresh })
+    });
+    const data = await res.json();
+
+    if (res.ok && data.access_token) {
+      authToken = data.access_token;
+      refreshToken = data.refresh_token;
+      currentUser = data.user;
+      localStorage.setItem("vendas_auth_token", authToken);
+      if (refreshToken) localStorage.setItem("vendas_refresh_token", refreshToken);
+      return true;
+    }
+  } catch (e) {
+    console.error("Erro ao renovar token", e);
+  }
+  return false;
+}
+
+async function verificarSessao() {
+  if (!authToken) {
+    const renovou = await renovarTokenSupabase();
+    if (!renovou) {
+      currentUser = null;
+      return;
+    }
+  }
+  try {
+    const res = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+      headers: {
+        "apikey": SUPABASE_KEY,
+        "Authorization": `Bearer ${authToken}`
+      }
+    });
+
+    if (res.ok) {
+      currentUser = await res.json();
+    } else {
+      const renovou = await renovarTokenSupabase();
+      if (!renovou) {
+        currentUser = null;
+        authToken = null;
+        refreshToken = null;
+        localStorage.removeItem("vendas_auth_token");
+        localStorage.removeItem("vendas_refresh_token");
+      }
+    }
+  } catch (e) {
+    currentUser = null;
+  }
+}
+
+function atualizarInterfaceAuth() {
+  const authBtn = document.getElementById("authBtn");
+  const formArea = document.getElementById("authFormArea");
+  const userInfo = document.getElementById("authUserInfo");
+  const userText = document.getElementById("userLoggedText");
+
+  if (currentUser) {
+    if (authBtn) authBtn.textContent = `👤 ${currentUser.email.split("@")[0]} (Sair)`;
+    if (formArea) formArea.style.display = "none";
+    if (userInfo) userInfo.style.display = "block";
+    if (userText) userText.innerHTML = `Logado como: <b>${esc(currentUser.email)}</b>`;
+  } else {
+    if (authBtn) authBtn.textContent = "🔑 Entrar (Admin)";
+    if (formArea) formArea.style.display = "block";
+    if (userInfo) userInfo.style.display = "none";
+  }
+}
+
+function abrirModalAuth() {
+  if (document.getElementById("authModal")) {
+    document.getElementById("authModal").style.display = "flex";
+    atualizarInterfaceAuth();
+  }
+}
+
+function fecharModalAuth() {
+  if (document.getElementById("authModal")) {
+    document.getElementById("authModal").style.display = "none";
+  }
+}
+
+async function fazerLogin() {
+  const email = document.getElementById("authEmail").value.trim();
+  const password = document.getElementById("authPassword").value.trim();
+  const lembrar = document.getElementById("lembrarCredenciais")?.checked;
+
+  if (!email || !password) return;
+
+  try {
+    const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+      method: "POST",
+      headers: {
+        "apikey": SUPABASE_KEY,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ email, password })
+    });
+    const data = await res.json();
+
+    if (!res.ok || !data.access_token) {
+      mostrarNotificacao("Credenciais inválidas.", "erro");
+      return;
+    }
+
+    if (lembrar) {
+      localStorage.setItem("vendas_saved_email", email);
+      localStorage.setItem("vendas_saved_pass", password);
+    }
+
+    authToken = data.access_token;
+    refreshToken = data.refresh_token || null;
+    currentUser = data.user;
+
+    localStorage.setItem("vendas_auth_token", authToken);
+    if (refreshToken) localStorage.setItem("vendas_refresh_token", refreshToken);
+
+    fecharModalAuth();
+    mostrarNotificacao("Login realizado com sucesso!", "sucesso");
+    await inicializar();
+  } catch (err) {
+    mostrarNotificacao("Erro ao conectar.", "erro");
+  }
+}
+
+function fazerLogout() {
+  authToken = null;
+  refreshToken = null;
+  currentUser = null;
+  localStorage.removeItem("vendas_auth_token");
+  localStorage.removeItem("vendas_refresh_token");
+  fecharModalAuth();
+  inicializar();
+}
+
+function limparReservasExpiradas() {
+  if (!state || !Array.isArray(state.reservas)) return false;
+  const agora = Date.now();
+  const novas = state.reservas.filter(r => r.expiresAt > agora);
+
+  if (novas.length !== state.reservas.length) {
+    state.reservas = novas;
+    return true;
+  }
+  return false;
+}
+
+function usadasDaConta(nome) {
+  return (state.reservas || []).filter(r => r.conta === nome && r.expiresAt > Date.now()).length;
+}
+
+function tempoRestante(ms) {
+  if (ms <= 0) return "liberado";
+  let s = Math.ceil(ms / 1000);
+  let h = Math.floor(s / 3600);
+  let m = Math.floor((s % 3600) / 60);
+  s %= 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function criarTimerReserva(conta, vendaId) {
+  const agora = Date.now();
+  return {
+    id: `timer-${agora}-${Math.random().toString(36).substr(2, 5)}`,
+    conta: conta,
+    vendaId: vendaId,
+    expiresAt: agora + 86400000 + 120000
+  };
+}
+
+function alterarModoRegraVolume(novoModo) {
+  if (!state) return;
+  const normalizado = novoModo === "acumulado" ? "acumulado" : "individual";
+  state.modoVolumeRegra = normalizado;
+  state.modoAplicacaoDesconto = normalizado;
+  if (typeof save === 'function') save();
+  if (typeof render === 'function') render();
+  if (typeof calcularPrecoInteligente === 'function') calcularPrecoInteligente();
+  mostrarNotificacao(`Modo de volume alterado para: ${normalizado === 'individual' ? 'Por Item Individual' : 'Soma Acumulada'}`, "sucesso");
+}
+
+function calcularPrecoPorVbucks(vbucksTotal, itensVbucks = []) {
+  const modo = state?.modoPrecificacao || 'padrao';
+  const basePadrao = Number(state?.valorBase100 ?? 2.5);
+  const baseNormal = Number(state?.volumeBaseNormal ?? state?.valorBase100 ?? 2.5);
+  const basePromo = Number(state?.volumeBasePromo ?? state?.valorBasePromo ?? 2.00);
+  const limiteVolume = Number(state?.volumeMeta ?? state?.limiteVolumePromo ?? 1500);
+  const regra = String(state?.modoAplicacaoDesconto || state?.modoVolumeRegra || 'individual').toLowerCase();
+  const isIndividual = regra.includes('indivi') || regra.includes('item');
+
+  if (modo === 'global_promo') {
+    const baseGlobal = Number(state?.valorBaseGlobal ?? basePadrao);
+    return (Number(vbucksTotal || 0) / 100) * baseGlobal;
+  }
+
+  if (modo === 'volume_promo') {
+    if (isIndividual && Array.isArray(itensVbucks) && itensVbucks.length > 0) {
+      return itensVbucks.reduce((acc, itemVb) => {
+        const vbItem = Number(itemVb || 0);
+        const baseItem = vbItem >= limiteVolume ? basePromo : baseNormal;
+        return acc + (vbItem / 100) * baseItem;
+      }, 0);
+    }
+    const vbAcumulado = Number(vbucksTotal || 0);
+    const baseAcumulado = vbAcumulado >= limiteVolume ? basePromo : baseNormal;
+    return (vbAcumulado / 100) * baseAcumulado;
+  }
+
+  return (Number(vbucksTotal || 0) / 100) * basePadrao;
+}
+
+function calcularPrecoInteligente(vbucks) {
+  const container = document.getElementById("itensGroupContainer");
+  const inputsVb = container
+    ? Array.from(container.querySelectorAll('input[id^="itemVbucksInput_"]'))
+    : [];
+
+  const itensVbList = inputsVb
+    .filter(inp => inp.value !== "")
+    .map(inp => Number(inp.value) || 0);
+
+  const vbTotal = itensVbList.reduce((acc, v) => acc + v, 0);
+  const vb = itensVbList.length > 0 ? vbTotal : (Number(vbucks) || 0);
+  const valorInput = document.getElementById("valorInput");
+
+  if (vb <= 0) {
+    if (valorInput) {
+      valorInput.value = "";
+      ultimoValorSugeridoAuto = 0;
+      valorInput.dispatchEvent(new Event("input", { bubbles: true }));
+      valorInput.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    if (typeof atualizarPreviewVBucks === 'function') atualizarPreviewVBucks();
+    return 0;
+  }
+
+  const precoCalculado = calcularPrecoPorVbucks(vb, itensVbList.length > 0 ? itensVbList : [vb]);
+  const finalValor = Number(precoCalculado.toFixed(2));
+
+  if (valorInput) {
+    valorInput.value = finalValor.toFixed(2).replace(".", ",");
+    ultimoValorSugeridoAuto = finalValor;
+    valorInput.dispatchEvent(new Event("input", { bubbles: true }));
+    valorInput.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  if (typeof atualizarPreviewVBucks === 'function') atualizarPreviewVBucks();
+  return finalValor;
+}
+
+function valorParaVBucks(valor, baseCustom) {
+  const val = Number(valor) || 0;
+  if (val <= 0) return 0;
+
+  if (baseCustom) {
+    return Math.round((val / Number(baseCustom)) * 100);
+  }
+
+  const modo = state?.modoPrecificacao || 'padrao';
+  const baseNormal = Number(state?.volumeBaseNormal ?? state?.valorBase100 ?? 2.5);
+  const basePromo = Number(state?.volumeBasePromo ?? state?.valorBasePromo ?? 2.00);
+
+  if (modo === 'volume_promo') {
+    const limiteVolume = Number(state?.volumeMeta ?? state?.limiteVolumePromo ?? 1500);
+    const precoLimite = (limiteVolume / 100) * basePromo;
+    if (val >= precoLimite) {
+      return Math.round((val / basePromo) * 100);
+    }
+    return Math.round((val / baseNormal) * 100);
+  }
+
+  if (modo === 'global_promo') {
+    const baseGlobal = Number(state?.valorBaseGlobal ?? state?.valorBase100 ?? 2.5);
+    return Math.round((val / baseGlobal) * 100);
+  }
+
+  return Math.round((val / Number(state?.valorBase100 || 2.5)) * 100);
+}
+
+function totais() {
+  let t = {};
+  (state?.contas || []).forEach(c => (t[c.nome] = 0));
+
+  (state?.vendas || []).forEach(v => {
+    const valorTotalDaVenda = Number(v.valor || 0);
+
+    if (v.itens && v.itens.length > 0) {
+      const somaVbDosItens = v.itens.reduce((acc, it) => acc + (Number(it.vbucks) || 0), 0);
+
+      if (somaVbDosItens > 0) {
+        v.itens.forEach(it => {
+          const contaDoItem = it.contaEnvio || v.conta;
+          const proporcaoEmReais = valorTotalDaVenda * ((Number(it.vbucks) || 0) / somaVbDosItens);
+          t[contaDoItem] = (t[contaDoItem] || 0) + proporcaoEmReais;
+        });
+      } else {
+        t[v.conta] = (t[v.conta] || 0) + valorTotalDaVenda;
+      }
+    } else {
+      t[v.conta] = (t[v.conta] || 0) + valorTotalDaVenda;
     }
   });
+
+  return t;
 }
 
-function renderContasCards(t) {
-  if (!t) t = typeof totais === 'function' ? totais() : {};
-  const container = document.getElementById("totaisPorConta");
-  if (!container || !state) return;
-  
-  const hojeObj = new Date();
-  hojeObj.setHours(0, 0, 0, 0);
-  const hojeTime = hojeObj.getTime();
-  
-  container.innerHTML = (state.contas || []).filter(c => c.ativa).map((c, i) => {
-    const sId = c.nome.replace(/\s+/g, '-');
-    
-    // ==========================================
-    // SE A ABA "ACESSOS" ESTIVER ATIVA
-    // ==========================================
-    if (abaContasAtiva === 'acessos') {
-       const btnEmailEpic = c.email ? `<button type="button" class="btn-gray btn-copy" style="flex:1; padding: 6px; font-size: 11px; border-radius: 6px;" onclick="copiarTexto('${esc(c.email)}', 'E-mail', event)">📧 E-mail</button>` : `<button type="button" class="btn-gray" style="flex:1; padding: 6px; font-size: 11px; border-radius: 6px; opacity: 0.3;" disabled>📧 Vazio</button>`;
-       const btnSenhaEpic = c.senha ? `<button type="button" class="btn-gray btn-copy" style="flex:1; padding: 6px; font-size: 11px; border-radius: 6px;" onclick="copiarTexto('${esc(c.senha)}', 'Senha', event)">🔑 Senha</button>` : `<button type="button" class="btn-gray" style="flex:1; padding: 6px; font-size: 11px; border-radius: 6px; opacity: 0.3;" disabled>🔑 Vazio</button>`;
+function parseItemString(str) {
+  const s = String(str || "").trim();
+  const sep = s.indexOf("–") >= 0 ? "–" : (s.indexOf("-") >= 0 ? "-" : null);
 
-       const btnEmailXbox = c.emailXbox ? `<button type="button" class="btn-gray btn-copy" style="flex:1; padding: 6px; font-size: 11px; border-radius: 6px; border-color: rgba(16,124,16,0.3); color: #fff;" onclick="copiarTexto('${esc(c.emailXbox)}', 'E-mail', event)">📧 E-mail</button>` : `<button type="button" class="btn-gray" style="flex:1; padding: 6px; font-size: 11px; border-radius: 6px; opacity: 0.3;" disabled>📧 Vazio</button>`;
-       const btnSenhaXbox = c.senhaXbox ? `<button type="button" class="btn-gray btn-copy" style="flex:1; padding: 6px; font-size: 11px; border-radius: 6px; border-color: rgba(16,124,16,0.3); color: #fff;" onclick="copiarTexto('${esc(c.senhaXbox)}', 'Senha', event)">🔑 Senha</button>` : `<button type="button" class="btn-gray" style="flex:1; padding: 6px; font-size: 11px; border-radius: 6px; opacity: 0.3;" disabled>🔑 Vazio</button>`;
+  if (!sep) return { tipo: "Outro", nome: s };
 
-       return `
-        <div class="total-account" style="min-height: 290px; display: flex; flex-direction: column;">
-          <div class="account-card-head" style="display:flex; align-items:center; flex-wrap:nowrap; gap:6px; margin-bottom: 12px;">
-            <div class="name" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0;" title="${esc(c.nome)}">${esc(c.nome)}</div>
-            <span style="font-size: 10px; background: rgba(255,255,255,0.1); padding: 2px 6px; border-radius: 4px; color: var(--muted); font-weight: bold;">🗄️ COFRE</span>
-          </div>
+  let partes = s.split(sep);
+  let match = CATEGORIAS_ITENS.find(c => c.toLowerCase() === partes[0].trim().toLowerCase());
 
-          <!-- EPIC GAMES -->
-          <div style="background: rgba(0,0,0,0.2); border: 1px solid rgba(255,255,255,0.05); border-radius: 8px; padding: 12px; margin-bottom: 10px; flex: 1; display: flex; flex-direction: column; justify-content: center;">
-             <div style="font-weight: 800; font-size: 12px; color: var(--accent-light); margin-bottom: 8px; display: flex; align-items: center; gap: 6px;">
-               ${EPIC_SVG} EPIC GAMES
-             </div>
-             <div style="display: flex; gap: 6px;">
-               ${btnEmailEpic}
-               ${btnSenhaEpic}
-             </div>
-          </div>
+  return match
+    ? { tipo: match, nome: partes.slice(1).join(sep).trim() }
+    : { tipo: "Outro", nome: s };
+}
 
-          <!-- XBOX LIVE -->
-          <div style="background: rgba(16,124,16,0.05); border: 1px solid rgba(16,124,16,0.2); border-radius: 8px; padding: 12px; flex: 1; display: flex; flex-direction: column; justify-content: center;">
-             <div style="font-weight: 800; font-size: 12px; color: #4ade80; margin-bottom: 8px; display: flex; align-items: center; gap: 6px;">
-               ${XBOX_SVG} XBOX LIVE
-             </div>
-             <div style="display: flex; gap: 6px;">
-               ${btnEmailXbox}
-               ${btnSenhaXbox}
-             </div>
-          </div>
-        </div>
-       `;
-    }
+function formatItemString(tipo, nome) {
+  const t = String(tipo || "").trim();
+  const n = String(nome || "").trim();
+  return !t ? n : `${t} – ${n}`;
+}
 
-    // ==========================================
-    // SE A ABA "VISÃO GERAL" ESTIVER ATIVA (ATUALIZADA)
-    // ==========================================
-    
-    // 1. QUANTIDADE DE VENDAS ATIVAS (Timers) POR CONTA - Conta cada item real
-    const quantidade = (state.reservas || []).filter(r => r.conta === c.nome && r.expiresAt > Date.now()).length;
-    const disponiveis = Math.max(0, 5 - quantidade);
-    const reservasAtivas = (state.reservas || []).filter(r => r.conta === c.nome && r.expiresAt > Date.now());
-    
-    // 2. QUANTIDADE DE VAGAS RESERVADAS (AGENDAMENTOS) POR CONTA - Conta cada item real
-    const agendamentosPendentes = (state.agendamentos || []).filter(a => {
-      if (!a.dataEnvio || a.dataEnvio === "Imediato") return true;
-      const p = a.dataEnvio.split("/");
-      if (p.length === 3) {
-          const dataAg = new Date(p[2], p[1] - 1, p[0]);
-          return dataAg.getTime() <= hojeTime;
-      }
-      return true;
-    }).reduce((sum, a) => {
-        let qtdContaAtual = 0;
-        if (a.itens && a.itens.length > 0) {
-            a.itens.forEach(it => {
-                const cEnvio = it.contaEnvio || a.conta;
-                if (cEnvio === c.nome) {
-                    qtdContaAtual++;
-                }
-            });
-        } else {
-            if (a.conta === c.nome) {
-                qtdContaAtual += (Number(a.quantidade) || 1);
-            }
-        }
-        return sum + qtdContaAtual;
-    }, 0);
-    
-    const textoVaga = agendamentosPendentes === 1 ? "vaga reservada" : "vagas reservadas";
-    const avisoAgenda = agendamentosPendentes > 0 ? `<div style="font-size: 11px; color: #ffb74d; margin-top: 4px; font-weight: bold; background: rgba(255, 152, 0, 0.1); padding: 4px 6px; border-radius: 4px;">⚠️ ${agendamentosPendentes} ${textoVaga}</div>` : '';
-    
-    const tempos = reservasAtivas.map((r, n) => `<div class="timer-line"><span>Venda ${n + 1}: ${tempoRestante(r.expiresAt - Date.now())}</span><button type="button" class="btn-danger timer-remove-btn" onclick="confirmarRemoverTimerEspecifico(${state.reservas.indexOf(r)}, ${n + 1}, '${esc(c.nome).replace(/'/g, "\\'")}')">✕</button></div>`);
-    
-    const btnEmail = c.email ? `<button type="button" class="btn-gray" style="flex:1; padding: 6px; font-size: 11px; border-radius: 8px;" onclick="copiarTexto('${esc(c.email)}', 'E-mail', event)">📧 Copiar E-mail</button>` : `<button type="button" class="btn-gray" style="flex:1; padding: 6px; font-size: 11px; border-radius: 8px; opacity: 0.3; cursor: default;" disabled>📧 Sem E-mail</button>`;
-    const btnSenha = c.senha ? `<button type="button" class="btn-gray" style="flex:1; padding: 6px; font-size: 11px; border-radius: 8px;" onclick="copiarTexto('${esc(c.senha)}', 'Senha', event)">🔑 Copiar Senha</button>` : `<button type="button" class="btn-gray" style="flex:1; padding: 6px; font-size: 11px; border-radius: 8px; opacity: 0.3; cursor: default;" disabled>🔑 Sem Senha</button>`;
-    const painelCreds = `<div style="display:flex; gap: 8px; margin-top: 12px; border-top: 1px dashed rgba(255,255,255,0.1); padding-top: 12px;">${btnEmail}${btnSenha}</div>`;
-
-    return `
-      <div class="total-account ${quantidade >= 5 ? "limit-reached" : ""}" style="min-height: 290px;">
-        <div style="display: flex; flex-direction: column; gap: 4px;">
-          <div class="account-card-head" style="display:flex; align-items:center; flex-wrap:nowrap; gap:6px;">
-            <div class="name" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0;" title="${esc(c.nome)}">${esc(c.nome)}</div>
-            <div style="display:flex; gap: 4px; flex-shrink: 0;">
-              <button type="button" class="btn-green" style="font-size: 11px; padding: 5px 8px; height: fit-content; display: flex; align-items: center; justify-content: center; gap: 4px;" onclick="adicionarTimerManual('${esc(c.nome).replace(/'/g, "\\'")}')" title="Adicionar envio manual">➕⏱️</button>
-              <button type="button" class="btn-danger" style="font-size: 11px; padding: 5px 8px; height: fit-content; display: flex; align-items: center; justify-content: center; gap: 4px;" onclick="confirmarRemoverVendasConta('${esc(c.nome).replace(/'/g, "\\'")}')" title="Zerar R$ da Sessão">💲</button>
-              <button type="button" class="btn-danger" style="font-size: 11px; padding: 5px 8px; height: fit-content; display: flex; align-items: center; justify-content: center; gap: 4px;" onclick="confirmarRemoverTimersConta(${state.contas.indexOf(c)}, '${esc(c.nome).replace(/'/g, "\\'")}')" title="Resetar Timers">⏱️</button>
-            </div>
-          </div>
-          <div class="amount">${maskMoney(money(t[c.nome] || 0))}</div>
-          <div class="sales-count">🪙 ${formatVBucks(c.vbucks)} V-Bucks</div>
-          <div class="sales-count">🛒 ${quantidade === 1 ? "1 venda nessa conta" : quantidade + " vendas nessa conta"}</div>
-          <div class="sales-count">📦 ${disponiveis === 1 ? "1 venda disponível" : disponiveis + " vendas disponíveis"}</div>
-          ${avisoAgenda}
-          <div class="timer" id="timers-conta-${esc(c.nome).replace(/\s+/g, '-')}">${tempos.length ? tempos.join("") : ""}</div>
-        </div>
-        ${painelCreds}
-      </div>`;
-  }).join("");
+function extrairApenasNomeItem(itemStr) {
+  if (!itemStr) return "";
+  if (typeof itemStr === 'object') return itemStr.nome || "";
+  let { nome } = parseItemString(itemStr);
+  return nome || itemStr;
 }
