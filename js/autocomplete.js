@@ -110,8 +110,20 @@ function buscarSugestoesCliente(texto) {
   
   const sugestoes = Object.values(nomesUnicos).filter(c => removerAcentosBusca(c.nome).includes(termoLimpo));
   if (sugestoes.length === 0) { dropdown.style.display = "none"; return; }
+
+  sugestoes.sort((a, b) => {
+    const nomeA = removerAcentosBusca(a.nome);
+    const nomeB = removerAcentosBusca(b.nome);
+    const exatoA = nomeA === termoLimpo ? 0 : 1;
+    const exatoB = nomeB === termoLimpo ? 0 : 1;
+    if (exatoA !== exatoB) return exatoA - exatoB;
+    const comecaA = nomeA.startsWith(termoLimpo) ? 0 : 1;
+    const comecaB = nomeB.startsWith(termoLimpo) ? 0 : 1;
+    if (comecaA !== comecaB) return comecaA - comecaB;
+    return nomeA.localeCompare(nomeB);
+  });
   
-  dropdown.innerHTML = sugestoes.slice(0, 6).map(c => {
+  dropdown.innerHTML = sugestoes.slice(0, 8).map(c => {
     const obsIcon = (state.clientesInfo && state.clientesInfo[c.id] && state.clientesInfo[c.id].observacao) ? ' <span style="font-size:11px;" title="Possui observação">📌</span>' : '';
     const nomeDestacado = highlightTexto(c.nome, texto);
     const nickHtml = c.nick ? ` <span class="autocomplete-nick">🎮 ${esc(c.nick)}</span>` : '';
@@ -293,9 +305,10 @@ function buscarSugestoesItem(texto, index) {
       if (!termoLimpo) { 
         dropdown.style.display = "none"; 
         const inputVb = document.getElementById(`itemVbucksInput_${index}`);
-        if(inputVb) {
+        if (inputVb) {
             inputVb.value = "";
-            if (typeof recalcularValorSugeridoPorItem === 'function') recalcularValorSugeridoPorItem();
+            if (typeof recalcularValorVendaPelosItens === 'function') recalcularValorVendaPelosItens();
+            else if (typeof recalcularValorSugeridoPorItem === 'function') recalcularValorSugeridoPorItem();
             if (typeof atualizarPreviewVBucks === 'function') atualizarPreviewVBucks();
         }
         return; 
@@ -361,23 +374,34 @@ function buscarSugestoesItem(texto, index) {
       if (sugestoes.length === 0) { 
         dropdown.style.display = "none"; 
         const inputVb = document.getElementById(`itemVbucksInput_${index}`);
-        if(inputVb) {
+        if (inputVb) {
             inputVb.value = "";
-            if (typeof recalcularValorSugeridoPorItem === 'function') recalcularValorSugeridoPorItem();
+            if (typeof recalcularValorVendaPelosItens === 'function') recalcularValorVendaPelosItens();
+            else if (typeof recalcularValorSugeridoPorItem === 'function') recalcularValorSugeridoPorItem();
             if (typeof atualizarPreviewVBucks === 'function') atualizarPreviewVBucks();
         }
         return; 
       }
 
+      // Prioriza: 1) Match exato -> 2) Começa com o termo -> 3) Ordem alfabética
       sugestoes.sort((a, b) => {
-         const nomeA = a.nome.toLowerCase();
-         const nomeB = b.nome.toLowerCase();
+         const nomeA = removerAcentosBusca(a.nome);
+         const nomeB = removerAcentosBusca(b.nome);
+
+         const exatoA = nomeA === termoLimpo ? 0 : 1;
+         const exatoB = nomeB === termoLimpo ? 0 : 1;
+         if (exatoA !== exatoB) return exatoA - exatoB;
+
+         const comecaA = nomeA.startsWith(termoLimpo) ? 0 : 1;
+         const comecaB = nomeB.startsWith(termoLimpo) ? 0 : 1;
+         if (comecaA !== comecaB) return comecaA - comecaB;
+
          if (nomeA < nomeB) return -1;
          if (nomeA > nomeB) return 1;
          return a.vbucks - b.vbucks; 
       });
 
-      dropdown.innerHTML = sugestoes.slice(0, 8).map(i => {
+      dropdown.innerHTML = sugestoes.slice(0, 12).map(i => {
         const formatadorVb = typeof formatVBucks === 'function' ? formatVBucks : (val) => val;
         const vbFormatado = i.vbucks > 0 ? `${formatadorVb(i.vbucks)} VB` : '? VB';
         const nomeDestacado = highlightTexto(i.nome, texto);
@@ -429,7 +453,7 @@ function clicarSugestaoItem(element, index) {
 
   const inputVb = document.getElementById(`itemVbucksInput_${index}`);
   if (inputVb) {
-      if(vbucksItem > 0) {
+      if (vbucksItem > 0) {
           inputVb.value = vbucksItem;
       } else {
           inputVb.value = ""; 
@@ -439,7 +463,8 @@ function clicarSugestaoItem(element, index) {
   const dropdown = document.getElementById(`itemSuggestions_${index}`);
   if (dropdown) dropdown.style.display = "none";
 
-  if (typeof recalcularValorSugeridoPorItem === 'function') recalcularValorSugeridoPorItem();
+  if (typeof recalcularValorVendaPelosItens === 'function') recalcularValorVendaPelosItens();
+  else if (typeof recalcularValorSugeridoPorItem === 'function') recalcularValorSugeridoPorItem();
   if (typeof atualizarPreviewVBucks === 'function') atualizarPreviewVBucks();
 }
 
