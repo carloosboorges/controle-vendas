@@ -455,7 +455,7 @@ function dispararEnvioItemAvulso(i) {
         }
 
         const inputSeletor = document.getElementById(`itemContaSelect_${i}`);
-        if(inputSeletor) inputSeletor.value = contaEscolhida;
+        if (inputSeletor) inputSeletor.value = contaEscolhida;
 
         const agora = Date.now();
         if (inputEnviado) inputEnviado.value = "true";
@@ -660,10 +660,18 @@ function salvarEdicaoVenda() {
     const nome = box.querySelector(".edit-modal-item-name")?.value.trim() || "";
     const vbucks = parseInt(box.querySelector(".edit-modal-item-vbucks")?.value, 10) || 0;
     const presente = box.querySelector(".edit-modal-item-presente")?.value.trim() || "";
-    const contaEnvio = box.querySelector(".edit-modal-item-conta")?.value || "";
+    let contaEnvio = box.querySelector(".edit-modal-item-conta")?.value || "";
     const enviadoAvulso = box.querySelector(".edit-modal-item-enviado")?.value === "true";
 
     const antigo = itensAntigos[idx];
+
+    // Se a conta principal mudou, migra os itens vinculados à conta antiga (ou venda de 1 item) para a nova conta
+    if (contaPrincipalMudou) {
+      if (itemBoxes.length === 1 || !contaEnvio || contaEnvio === venda.conta) {
+        contaEnvio = novaConta;
+      }
+    }
+
     const contaItemAtual = contaEnvio || novaConta;
     const contaItemAntiga = antigo ? (antigo.contaEnvio || venda.conta) : "";
     const bancoIdItem = (antigo && contaItemAtual === contaItemAntiga && antigo.bancoId !== undefined)
@@ -737,6 +745,7 @@ function salvarEdicaoVenda() {
         let timersDaVenda = state.reservas.filter(r => r.vendaId === venda.id);
         for (let idx = 0; idx < novosItens.length; idx++) {
           if (timersDaVenda[idx]) {
+            // Preserva expiresAt intacto para não resetar o tempo já decorrido
             timersDaVenda[idx].conta = novosItens[idx].contaEnvio || novaConta;
           }
         }
@@ -1414,6 +1423,56 @@ function render() {
   if (typeof renderizarListaHistorico === 'function') renderizarListaHistorico();
   if (abaHistoricoAtiva === 'agendamentos' && typeof renderizarAgendamentos === 'function') renderizarAgendamentos();
 }
+
+// Recalcula o valor da venda automaticamente ao alterar V-Bucks dos itens
+function recalcularValorVendaPelosItens() {
+  const container = document.getElementById("itensGroupContainer");
+  const inputsVb = container
+    ? Array.from(container.querySelectorAll('input[id^="itemVbucksInput_"]'))
+    : Array.from(document.querySelectorAll('input[id^="itemVbucksInput_"]'));
+
+  const itensVbList = inputsVb
+    .filter((inp) => String(inp.value ?? "").trim() !== "")
+    .map((inp) => Number(inp.value) || 0);
+
+  const somaVb = itensVbList.reduce((acc, v) => acc + v, 0);
+  const valorInput = document.getElementById("valorInput");
+
+  if (somaVb > 0) {
+    const preco = typeof calcularPrecoPorVbucks === "function"
+      ? calcularPrecoPorVbucks(somaVb, itensVbList)
+      : (somaVb / 100) * (Number(state?.valorBase100) || 2.5);
+    const finalValor = Number(preco.toFixed(2));
+    if (valorInput) {
+      valorInput.value = finalValor.toFixed(2);
+      if (typeof ultimoValorSugeridoAuto !== "undefined") ultimoValorSugeridoAuto = finalValor;
+      valorInput.dispatchEvent(new Event("input", { bubbles: true }));
+      valorInput.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  } else if (valorInput) {
+    valorInput.value = "";
+    if (typeof ultimoValorSugeridoAuto !== "undefined") ultimoValorSugeridoAuto = 0;
+    valorInput.dispatchEvent(new Event("input", { bubbles: true }));
+    valorInput.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  if (typeof atualizarPreviewVBucks === "function") atualizarPreviewVBucks();
+}
+
+["input", "change", "keyup"].forEach((evtName) => {
+  document.addEventListener(evtName, (e) => {
+    const el = e.target;
+    if (el && el.id && el.id.startsWith("itemVbucksInput_")) {
+      recalcularValorVendaPelosItens();
+    }
+  });
+});
+
+document.addEventListener("change", (e) => {
+  if (e.target && e.target.id === "quantidadeInput") {
+    recalcularValorVendaPelosItens();
+  }
+});
 
 setInterval(() => {
   if (typeof state !== 'undefined' && state) {
