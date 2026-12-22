@@ -4,6 +4,7 @@
 
 let clienteOrigemEdicao = null;
 let painelVolumeAberto = false;
+let painelFaixasAberto = false;
 
 function salvarValorBaseNormal(valor) {
   if (!state) return;
@@ -34,11 +35,103 @@ function salvarLimiteVolume(valor) {
   }
 }
 
+function renderizarCamposFaixasVolume() {
+  const container = document.getElementById("faixasListaContainer");
+  if (!container) return;
+
+  const faixas = typeof obterFaixasVolume === "function"
+    ? obterFaixasVolume()
+    : [{ ate: 1700, valor100: 3.0 }, { ate: 3900, valor100: 2.7 }, { ate: null, valor100: 2.5 }];
+
+  container.innerHTML = faixas.map((f, idx) => {
+    const isUltima = idx === faixas.length - 1;
+    const podeRemover = !isUltima && faixas.length > 2;
+    const anteriorAte = idx > 0 ? (faixas[idx - 1].ate || 0) : 0;
+
+    return `
+      <div class="faixa-row" data-faixa-idx="${idx}" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; background: rgba(255,255,255,0.03); padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.06);">
+        <span style="font-size: 12px; color: #fff; font-weight: 600;">
+          ${isUltima ? `Faixa ${idx + 1} — Acima de ${anteriorAte.toLocaleString("pt-BR")} VB:` : `Faixa ${idx + 1} — Até:`}
+        </span>
+        <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+          ${isUltima ? "" : `
+            <input type="number" class="faixa-ate-input" step="100" min="100" value="${f.ate}" style="width: 85px; padding: 6px; text-align: center; font-weight: bold; background: #090412; border: 1px solid var(--border); color: #fff; border-radius: 6px;" oninput="salvarFaixasVolume()" />
+            <span style="font-size: 12px; color: var(--muted);">VB</span>
+          `}
+          <span style="font-size: 12px; color: var(--muted); margin-left: 6px;">R$/100:</span>
+          <input type="number" class="faixa-valor-input" step="0.05" min="0.50" value="${Number(f.valor100).toFixed(2)}" style="width: 85px; padding: 6px; text-align: center; font-weight: bold; background: #090412; border: 1px solid var(--border); color: #fff; border-radius: 6px;" oninput="salvarFaixasVolume()" />
+          <span style="font-size: 12px; color: var(--muted);">R$</span>
+          ${podeRemover ? `
+            <button type="button" class="btn-danger" style="padding: 4px 8px; font-size: 11px; margin-left: 4px;" title="Remover faixa" onclick="removerFaixaVolume(${idx})">🗑️</button>
+          ` : ""}
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+function adicionarFaixaVolume() {
+  if (!state) return;
+  const faixas = typeof obterFaixasVolume === "function" ? obterFaixasVolume() : [];
+  if (faixas.length < 2) return;
+
+  const ultima = faixas[faixas.length - 1];
+  const penultima = faixas[faixas.length - 2];
+  const novoAte = (Number(penultima?.ate) || 1700) + 1000;
+  const novoValor = Number(penultima?.valor100) || 2.7;
+
+  faixas.splice(faixas.length - 1, 0, { ate: novoAte, valor100: novoValor });
+  faixas[faixas.length - 1] = { ate: null, valor100: ultima.valor100 };
+
+  state.faixasVolume = faixas;
+  if (typeof save === "function") save();
+  renderizarCamposFaixasVolume();
+  if (typeof recalcularValorVendaPelosItens === "function") recalcularValorVendaPelosItens();
+}
+
+function removerFaixaVolume(idx) {
+  if (!state) return;
+  const faixas = typeof obterFaixasVolume === "function" ? obterFaixasVolume() : [];
+  if (faixas.length <= 2 || idx >= faixas.length - 1) return;
+
+  faixas.splice(idx, 1);
+  state.faixasVolume = faixas;
+  if (typeof save === "function") save();
+  renderizarCamposFaixasVolume();
+  if (typeof recalcularValorVendaPelosItens === "function") recalcularValorVendaPelosItens();
+}
+
+function salvarFaixasVolume() {
+  if (!state) return;
+  const rows = document.querySelectorAll("#faixasListaContainer .faixa-row");
+  if (!rows.length) return;
+
+  const novas = [];
+  rows.forEach((row, idx) => {
+    const isUltima = idx === rows.length - 1;
+    const ateInput = row.querySelector(".faixa-ate-input");
+    const valInput = row.querySelector(".faixa-valor-input");
+    const valor100 = parseValorMonetario(valInput?.value) || 2.5;
+
+    if (isUltima) {
+      novas.push({ ate: null, valor100 });
+    } else {
+      const ate = parseInt(ateInput?.value, 10) || 1700;
+      novas.push({ ate, valor100 });
+    }
+  });
+
+  state.faixasVolume = novas;
+  if (typeof save === "function") save();
+  if (typeof recalcularValorVendaPelosItens === "function") recalcularValorVendaPelosItens();
+}
+
 function alterarModoRegraVolume(novoModo) {
   if (!state) return;
   state.modoAplicacaoDesconto = novoModo === "acumulado" ? "acumulado" : "individual";
   state.volumeModoAplicacao = state.modoAplicacaoDesconto;
   if (typeof save === "function") save();
+  if (typeof recalcularValorVendaPelosItens === "function") recalcularValorVendaPelosItens();
 }
 
 function togglePainelVolumeRetratil() {
@@ -61,6 +154,25 @@ function togglePainelVolumeRetratil() {
     if (inputLimite) inputLimite.value = Number(state.volumeMeta ?? state.limiteVolumePromo ?? 1500);
     if (selectModo) {
       const modoAtual = state.modoAplicacaoDesconto || state.volumeModoAplicacao || state.tipoDescontoVolume || "individual";
+      selectModo.value = String(modoAtual).toLowerCase().includes("acum") ? "acumulado" : "individual";
+    }
+  }
+}
+
+function togglePainelFaixasRetratil() {
+  const content = document.getElementById("configFaixasContent");
+  const arrow = document.getElementById("faixasToggleArrow");
+  if (!content) return;
+
+  painelFaixasAberto = !painelFaixasAberto;
+  content.style.display = painelFaixasAberto ? "flex" : "none";
+  if (arrow) arrow.textContent = painelFaixasAberto ? "▴" : "▾";
+
+  if (painelFaixasAberto && typeof state !== "undefined" && state) {
+    renderizarCamposFaixasVolume();
+    const selectModo = document.getElementById("selectModoFaixasRegra");
+    if (selectModo) {
+      const modoAtual = state.modoAplicacaoDesconto || state.volumeModoAplicacao || state.modoVolumeRegra || "individual";
       selectModo.value = String(modoAtual).toLowerCase().includes("acum") ? "acumulado" : "individual";
     }
   }
@@ -157,7 +269,7 @@ function atualizarCalculoEdicaoAutomatico() {
   let somaVbucks = 0;
   let valorCalculadoReais = 0;
 
-  const modo = state.modoPrecificacao || 'padrao';
+  const modo = state.modoPrecificacao || 'global_promo';
   const basePadrao = state.valorBase100 || 2.5;
   
   const metaVolume = state.volumeMeta || 1500;
@@ -172,18 +284,24 @@ function atualizarCalculoEdicaoAutomatico() {
     somaVbucks += vb;
     
     if (modo === 'volume_promo' && isDescontoPorItem) {
-        const baseItem = vb >= metaVolume ? basePromo : baseNormal;
-        valorCalculadoReais += (vb / 100) * baseItem;
+      const baseItem = vb >= metaVolume ? basePromo : baseNormal;
+      valorCalculadoReais += (vb / 100) * baseItem;
+    } else if (modo === 'faixas_volume' && isDescontoPorItem) {
+      const baseItem = typeof valorBaseFaixaPorVbucks === 'function' ? valorBaseFaixaPorVbucks(vb) : basePadrao;
+      valorCalculadoReais += (vb / 100) * baseItem;
     }
   });
 
   if (modo === 'global_promo') {
     const baseGlobal = state.valorBaseGlobal || basePadrao;
     valorCalculadoReais = (somaVbucks / 100) * baseGlobal;
+  } else if (modo === 'faixas_volume' && !isDescontoPorItem) {
+    const baseTotal = typeof valorBaseFaixaPorVbucks === 'function' ? valorBaseFaixaPorVbucks(somaVbucks) : basePadrao;
+    valorCalculadoReais = (somaVbucks / 100) * baseTotal;
   } else if (modo === 'volume_promo' && !isDescontoPorItem) {
     const baseTotal = somaVbucks >= metaVolume ? basePromo : baseNormal;
     valorCalculadoReais = (somaVbucks / 100) * baseTotal;
-  } else if (modo !== 'volume_promo') {
+  } else if (modo !== 'volume_promo' && modo !== 'faixas_volume') {
     valorCalculadoReais = (somaVbucks / 100) * basePadrao;
   }
 
@@ -665,7 +783,6 @@ function salvarEdicaoVenda() {
 
     const antigo = itensAntigos[idx];
 
-    // Se a conta principal mudou, migra os itens vinculados à conta antiga (ou venda de 1 item) para a nova conta
     if (contaPrincipalMudou) {
       if (itemBoxes.length === 1 || !contaEnvio || contaEnvio === venda.conta) {
         contaEnvio = novaConta;
@@ -745,7 +862,6 @@ function salvarEdicaoVenda() {
         let timersDaVenda = state.reservas.filter(r => r.vendaId === venda.id);
         for (let idx = 0; idx < novosItens.length; idx++) {
           if (timersDaVenda[idx]) {
-            // Preserva expiresAt intacto para não resetar o tempo já decorrido
             timersDaVenda[idx].conta = novosItens[idx].contaEnvio || novaConta;
           }
         }
@@ -1120,9 +1236,9 @@ function alterarModoPrecificacao(novoModo) {
   if (typeof render === 'function') render();
   
   const nomesModos = {
-    'padrao': 'Modo Padrão (Tabela + Base)',
     'global_promo': 'Valor Base Global',
-    'volume_promo': 'Promoção por Volume'
+    'volume_promo': 'Promoção por Volume',
+    'faixas_volume': 'Preço por Faixas'
   };
   mostrarNotificacao(`🔄 Modo alterado para: ${nomesModos[novoModo] || novoModo}`, "sucesso");
 }
@@ -1228,22 +1344,22 @@ function render() {
   if (baseEl) baseEl.textContent = money(state.valorBase100 || 2.5);
   if (typeof limparReservasExpiradas === 'function') limparReservasExpiradas();
 
-  const modoAtual = state?.modoPrecificacao || 'padrao';
-  const btnPadrao = document.getElementById("btnModoPadrao");
+  const modoAtual = state?.modoPrecificacao || 'global_promo';
   const btnGlobal = document.getElementById("btnModoGlobal");
   const btnVolume = document.getElementById("btnModoVolume");
+  const btnFaixas = document.getElementById("btnModoFaixas");
 
-  if (btnPadrao && btnGlobal && btnVolume) {
-    [btnPadrao, btnGlobal, btnVolume].forEach(b => {
+  if (btnGlobal && btnVolume && btnFaixas) {
+    [btnGlobal, btnVolume, btnFaixas].forEach(b => {
       b.className = "btn-gray";
     });
 
-    if (modoAtual === 'padrao') {
-      btnPadrao.className = "btn-green";
-    } else if (modoAtual === 'global_promo') {
+    if (modoAtual === 'global_promo') {
       btnGlobal.className = "btn-green";
     } else if (modoAtual === 'volume_promo') {
       btnVolume.className = "btn-green";
+    } else if (modoAtual === 'faixas_volume') {
+      btnFaixas.className = "btn-green";
     }
   }
 
@@ -1276,6 +1392,32 @@ function render() {
       if (content) content.style.display = "none";
       if (arrow) arrow.textContent = "▾";
       painelVolumeAberto = false;
+    }
+  }
+
+  const configFaixasWrapper = document.getElementById("configFaixasWrapper");
+  if (configFaixasWrapper) {
+    if (modoAtual === 'faixas_volume') {
+      configFaixasWrapper.style.display = "block";
+      const estaDigitandoNaFaixa = document.activeElement && (
+        document.activeElement.classList.contains("faixa-ate-input") ||
+        document.activeElement.classList.contains("faixa-valor-input")
+      );
+      if (painelFaixasAberto && !estaDigitandoNaFaixa) {
+        renderizarCamposFaixasVolume();
+      }
+      const selectModoFaixas = document.getElementById("selectModoFaixasRegra");
+      if (selectModoFaixas && document.activeElement !== selectModoFaixas) {
+        const modoDesc = state.modoAplicacaoDesconto || state.volumeModoAplicacao || state.modoVolumeRegra || "individual";
+        selectModoFaixas.value = String(modoDesc).toLowerCase().includes("acum") ? "acumulado" : "individual";
+      }
+    } else {
+      configFaixasWrapper.style.display = "none";
+      const content = document.getElementById("configFaixasContent");
+      const arrow = document.getElementById("faixasToggleArrow");
+      if (content) content.style.display = "none";
+      if (arrow) arrow.textContent = "▾";
+      painelFaixasAberto = false;
     }
   }
   

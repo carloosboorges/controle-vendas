@@ -101,9 +101,9 @@
 
           <!-- SELETOR DOS 3 MODOS -->
           <div style="display: flex; gap: 8px; flex-wrap: wrap; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 10px;">
-            <button type="button" class="btn-gray" id="btnModoPadrao" style="flex: 1; min-width: 130px; font-size: 11px; padding: 8px;" onclick="alterarModoPrecificacao('padrao')">🏷️ Padrão (Tabela + Base)</button>
             <button type="button" class="btn-gray" id="btnModoGlobal" style="flex: 1; min-width: 130px; font-size: 11px; padding: 8px;" onclick="alterarModoPrecificacao('global_promo')">🌐 Valor Base Global</button>
             <button type="button" class="btn-gray" id="btnModoVolume" style="flex: 1; min-width: 130px; font-size: 11px; padding: 8px;" onclick="alterarModoPrecificacao('volume_promo')">📦 Promoção por Volume</button>
+            <button type="button" class="btn-gray" id="btnModoFaixas" style="flex: 1; min-width: 130px; font-size: 11px; padding: 8px;" onclick="alterarModoPrecificacao('faixas_volume')">📊 Preço por Faixas</button>
           </div>
 
           <!-- PAINEL RETRÁTIL DE CONFIGURAÇÃO DA PROMOÇÃO POR VOLUME -->
@@ -150,6 +150,45 @@
                 <span style="font-size: 12px; color: #fff;">Modo de Aplicação do Desconto:</span>
                 <select id="selectModoVolumeRegra" class="item-type-select" style="width: 200px; padding: 6px; font-size: 12px;" onchange="alterarModoRegraVolume(this.value)">
                   <option value="individual">Por Item Individual (Exige meta por item)</option>
+                  <option value="acumulado">Soma Acumulada Total da Venda</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- PAINEL RETRÁTIL DE CONFIGURAÇÃO DE PREÇO POR FAIXAS (DINÂMICO) -->
+          <div id="configFaixasWrapper" style="display: none; border-top: 1px dashed rgba(142,68,255,0.3); margin-top: 4px; padding-top: 8px;">
+            <button
+              type="button"
+              class="btn-financial-toggle"
+              onclick="togglePainelFaixasRetratil()"
+              style="width: 100%; display: flex; justify-content: space-between; align-items: center; background: rgba(142,68,255,0.1); border: 1px solid rgba(142,68,255,0.3); color: var(--accent-light); font-weight: 700; font-size: 12px; cursor: pointer; padding: 8px 12px; border-radius: 8px;"
+            >
+              <span>📊 Configurar Faixas de Preço</span>
+              <span id="faixasToggleArrow" class="toggle-arrow">▾</span>
+            </button>
+
+            <div
+              id="configFaixasContent"
+              style="display: none; flex-direction: column; gap: 10px; background: transparent; border: none; padding: 12px 4px 4px 4px;"
+            >
+              <div id="faixasListaContainer" style="display: flex; flex-direction: column; gap: 8px;"></div>
+
+              <div style="display: flex; justify-content: flex-start; margin-top: 4px;">
+                <button
+                  type="button"
+                  class="btn-green"
+                  style="font-size: 11px; padding: 6px 12px;"
+                  onclick="adicionarFaixaVolume()"
+                >
+                  ➕ Adicionar Faixa
+                </button>
+              </div>
+
+              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; border-top: 1px dashed rgba(255,255,255,0.1); padding-top: 8px;">
+                <span style="font-size: 12px; color: #fff;">Modo de Aplicação do Desconto:</span>
+                <select id="selectModoFaixasRegra" class="item-type-select" style="width: 200px; padding: 6px; font-size: 12px;" onchange="alterarModoRegraVolume(this.value)">
+                  <option value="individual">Por Item Individual</option>
                   <option value="acumulado">Soma Acumulada Total da Venda</option>
                 </select>
               </div>

@@ -8,6 +8,12 @@ const CATEGORIAS_ITENS = ["Traje", "Gesto", "Picareta", "Música", "Pacote", "Pa
 const MARGEM_LUCRO = 100 / 310;
 const MARGEM_CUSTO = 210 / 310;
 
+const FAIXAS_VOLUME_PADRAO = [
+  { ate: 1700, valor100: 3.0 },
+  { ate: 3900, valor100: 2.7 },
+  { ate: null, valor100: 2.5 }
+];
+
 let ultimoValorSugeridoAuto = 0;
 
 const TABELA_PRECOS_ESPECIAIS = {};
@@ -25,11 +31,16 @@ const DADOS_DEMO = {
   volumeBaseNormal: 2.5,
   volumeBasePromo: 2.00,
   valorBasePromo: 2.00,
-  modoPrecificacao: "padrao",
+  modoPrecificacao: "global_promo",
   volumeMeta: 1500,
   limiteVolumePromo: 1500,
   modoVolumeRegra: "individual",
   modoAplicacaoDesconto: "individual",
+  faixasVolume: [
+    { ate: 1700, valor100: 3.0 },
+    { ate: 3900, valor100: 2.7 },
+    { ate: null, valor100: 2.5 }
+  ],
   historicoVendas: [],
   lixeiraVendas: [],
   apoiadorRegistros: {},
@@ -194,6 +205,42 @@ async function sincronizarSilencioso() {
   }
 }
 
+function obterFaixasVolume() {
+  const raw = state?.faixasVolume;
+  if (!Array.isArray(raw) || raw.length < 2) {
+    return FAIXAS_VOLUME_PADRAO.map(f => ({ ...f }));
+  }
+
+  const normalizadas = [];
+  let anteriorAte = 0;
+
+  for (let i = 0; i < raw.length; i++) {
+    const isUltima = i === raw.length - 1;
+    const val = Number(raw[i]?.valor100) || (isUltima ? 2.5 : 3.0);
+
+    if (isUltima) {
+      normalizadas.push({ ate: null, valor100: val });
+    } else {
+      const ateRaw = Number(raw[i]?.ate) || (anteriorAte + 1000);
+      const ateFinal = Math.max(ateRaw, anteriorAte + 1);
+      normalizadas.push({ ate: ateFinal, valor100: val });
+      anteriorAte = ateFinal;
+    }
+  }
+  return normalizadas;
+}
+
+function valorBaseFaixaPorVbucks(vbucks) {
+  const vb = Number(vbucks) || 0;
+  const faixas = obterFaixasVolume();
+  for (let i = 0; i < faixas.length; i++) {
+    if (faixas[i].ate === null || vb <= faixas[i].ate) {
+      return faixas[i].valor100;
+    }
+  }
+  return faixas[faixas.length - 1].valor100;
+}
+
 function sanitizarDados() {
   if (!state) return;
   if (!Array.isArray(state.vendas)) state.vendas = [];
@@ -211,7 +258,9 @@ function sanitizarDados() {
   if (!state.clientesInfo) state.clientesInfo = {};
   if (!Array.isArray(state.agendamentos)) state.agendamentos = [];
   if (!state.sessaoIniciadaEm) state.sessaoIniciadaEm = Date.now();
-  if (!state.modoPrecificacao) state.modoPrecificacao = "padrao";
+  if (!state.modoPrecificacao || state.modoPrecificacao === "padrao") {
+    state.modoPrecificacao = "global_promo";
+  }
 
   const limiteSalvo = Number(state.volumeMeta ?? state.limiteVolumePromo ?? 1500) || 1500;
   state.volumeMeta = limiteSalvo;
@@ -232,6 +281,8 @@ function sanitizarDados() {
   const regraNormalizada = String(regraSalva).toLowerCase().includes("acum") ? "acumulado" : "individual";
   state.modoVolumeRegra = regraNormalizada;
   state.modoAplicacaoDesconto = regraNormalizada;
+
+  state.faixasVolume = obterFaixasVolume();
 }
 
 function sincronizarDadosCliente(nome, whatsapp, tiktok) {
@@ -465,11 +516,11 @@ function alterarModoRegraVolume(novoModo) {
   if (typeof save === 'function') save();
   if (typeof render === 'function') render();
   if (typeof calcularPrecoInteligente === 'function') calcularPrecoInteligente();
-  mostrarNotificacao(`Modo de volume alterado para: ${normalizado === 'individual' ? 'Por Item Individual' : 'Soma Acumulada'}`, "sucesso");
+  mostrarNotificacao(`Modo de aplicação alterado para: ${normalizado === 'individual' ? 'Por Item Individual' : 'Soma Acumulada'}`, "sucesso");
 }
 
 function calcularPrecoPorVbucks(vbucksTotal, itensVbucks = []) {
-  const modo = state?.modoPrecificacao || 'padrao';
+  const modo = state?.modoPrecificacao || 'global_promo';
   const basePadrao = Number(state?.valorBase100 ?? 2.5);
   const baseNormal = Number(state?.volumeBaseNormal ?? state?.valorBase100 ?? 2.5);
   const basePromo = Number(state?.volumeBasePromo ?? state?.valorBasePromo ?? 2.00);
@@ -477,9 +528,15 @@ function calcularPrecoPorVbucks(vbucksTotal, itensVbucks = []) {
   const regra = String(state?.modoAplicacaoDesconto || state?.modoVolumeRegra || 'individual').toLowerCase();
   const isIndividual = regra.includes('indivi') || regra.includes('item');
 
-  if (modo === 'global_promo') {
-    const baseGlobal = Number(state?.valorBaseGlobal ?? basePadrao);
-    return (Number(vbucksTotal || 0) / 100) * baseGlobal;
+  if (modo === 'faixas_volume') {
+    if (isIndividual && Array.isArray(itensVbucks) && itensVbucks.length > 0) {
+      return itensVbucks.reduce((acc, itemVb) => {
+        const vbItem = Number(itemVb || 0);
+        return acc + (vbItem / 100) * valorBaseFaixaPorVbucks(vbItem);
+      }, 0);
+    }
+    const vbAcumulado = Number(vbucksTotal || 0);
+    return (vbAcumulado / 100) * valorBaseFaixaPorVbucks(vbAcumulado);
   }
 
   if (modo === 'volume_promo') {
@@ -495,7 +552,8 @@ function calcularPrecoPorVbucks(vbucksTotal, itensVbucks = []) {
     return (vbAcumulado / 100) * baseAcumulado;
   }
 
-  return (Number(vbucksTotal || 0) / 100) * basePadrao;
+  const baseGlobal = Number(state?.valorBaseGlobal ?? basePadrao);
+  return (Number(vbucksTotal || 0) / 100) * baseGlobal;
 }
 
 function calcularPrecoInteligente(vbucks) {
@@ -527,7 +585,6 @@ function calcularPrecoInteligente(vbucks) {
   const finalValor = Number(precoCalculado.toFixed(2));
 
   if (valorInput) {
-    // Em <input type="number">, o padrão válido do DOM é ponto decimal (ex: "37.50")
     valorInput.value = finalValor.toFixed(2);
     ultimoValorSugeridoAuto = finalValor;
     valorInput.dispatchEvent(new Event("input", { bubbles: true }));
@@ -546,9 +603,21 @@ function valorParaVBucks(valor, baseCustom) {
     return Math.round((val / Number(baseCustom)) * 100);
   }
 
-  const modo = state?.modoPrecificacao || 'padrao';
+  const modo = state?.modoPrecificacao || 'global_promo';
   const baseNormal = Number(state?.volumeBaseNormal ?? state?.valorBase100 ?? 2.5);
   const basePromo = Number(state?.volumeBasePromo ?? state?.valorBasePromo ?? 2.00);
+
+  if (modo === 'faixas_volume') {
+    const faixas = obterFaixasVolume();
+    for (let i = 0; i < faixas.length - 1; i++) {
+      const corteReais = (faixas[i].ate / 100) * faixas[i].valor100;
+      if (val <= corteReais) {
+        return Math.round((val / faixas[i].valor100) * 100);
+      }
+    }
+    const ultima = faixas[faixas.length - 1];
+    return Math.round((val / ultima.valor100) * 100);
+  }
 
   if (modo === 'volume_promo') {
     const limiteVolume = Number(state?.volumeMeta ?? state?.limiteVolumePromo ?? 1500);
@@ -559,12 +628,8 @@ function valorParaVBucks(valor, baseCustom) {
     return Math.round((val / baseNormal) * 100);
   }
 
-  if (modo === 'global_promo') {
-    const baseGlobal = Number(state?.valorBaseGlobal ?? state?.valorBase100 ?? 2.5);
-    return Math.round((val / baseGlobal) * 100);
-  }
-
-  return Math.round((val / Number(state?.valorBase100 || 2.5)) * 100);
+  const baseGlobal = Number(state?.valorBaseGlobal ?? state?.valorBase100 ?? 2.5);
+  return Math.round((val / baseGlobal) * 100);
 }
 
 function totais() {
