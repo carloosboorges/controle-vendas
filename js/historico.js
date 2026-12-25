@@ -202,7 +202,19 @@ function renderizarListaHistorico() {
 
       if (v.vbucks !== undefined && Number(v.vbucks) > 0) {
         vb = Number(v.vbucks);
-        const valorIdealSemDesconto = (vb / 100) * baseMomento;
+        let valorIdealSemDesconto = 0;
+
+        if (v.valorOriginal !== undefined && Number(v.valorOriginal) > 0) {
+          valorIdealSemDesconto = Number(v.valorOriginal);
+        } else if (typeof calcularPrecoPorVbucks === 'function') {
+          const itensVbLista = Array.isArray(v.itens)
+            ? v.itens.map(it => Number(it?.vbucks) || 0).filter(n => n > 0)
+            : [];
+          valorIdealSemDesconto = calcularPrecoPorVbucks(vb, itensVbLista);
+        } else {
+          valorIdealSemDesconto = (vb / 100) * baseMomento;
+        }
+
         diferencaDesconto = valorIdealSemDesconto - Number(v.valor || 0);
       } else {
         vb = typeof valorParaVBucks === 'function' ? valorParaVBucks(v.valor, baseMomento) : Math.round((Number(v.valor || 0) / baseMomento) * 100);

@@ -398,6 +398,11 @@ function adicionarVenda() {
   const somaVbucksItens = itens.reduce((acc, it) => acc + (Number(it.vbucks) || 0), 0);
   const vbucksNecessarios = somaVbucksItens > 0 ? somaVbucksItens : (typeof valorParaVBucks === 'function' ? valorParaVBucks(valorDigitado) : Math.round((valorDigitado / baseAtual) * 100));
 
+  const itensVbucksLista = itens.map(it => Number(it.vbucks) || 0);
+  const valorOriginalCalculado = typeof calcularPrecoPorVbucks === 'function'
+    ? Number(calcularPrecoPorVbucks(vbucksNecessarios, itensVbucksLista).toFixed(2))
+    : Number(((vbucksNecessarios / 100) * baseAtual).toFixed(2));
+
   if (Object.keys(descontosPorConta).length === 0 || somaVbucksItens === 0) {
       descontosPorConta[conta] = vbucksNecessarios;
   }
@@ -453,7 +458,9 @@ function adicionarVenda() {
     id: vendaId, 
     clienteId: clienteId, 
     conta, bancoId: bancoIdPrincipal,
-    valor: Number(valorDigitado), vbucks: vbucksNecessarios,
+    valor: Number(valorDigitado),
+    valorOriginal: valorOriginalCalculado,
+    vbucks: vbucksNecessarios,
     valorBaseMomento: baseAtual, quantidade, cliente, nickCliente,
     observacao, item: itens[0] || "", itens, whatsapp, tiktok,
     data: d.toLocaleDateString("pt-BR"),
