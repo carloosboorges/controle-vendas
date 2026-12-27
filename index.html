@@ -60,6 +60,14 @@
           <button
             type="button"
             class="btn-gray"
+            id="btnHistoricoCaixaTopo"
+            onclick="abrirModalHistoricoCaixa()"
+          >
+            🧾 Histórico do Caixa
+          </button>
+          <button
+            type="button"
+            class="btn-gray"
             id="authBtn"
             onclick="abrirModalAuth()"
           >
@@ -535,19 +543,28 @@
               <button type="button" id="tabContasAcessos" style="padding: 6px 14px; font-size: 12px; border-radius: 8px; font-weight: bold; background: transparent; border: 1px solid transparent; color: var(--muted); cursor: pointer; outline: none; transition: all 0.2s;" onclick="typeof mudarAbaContas === 'function' && mudarAbaContas('acessos')">🗄️ Acessos</button>
             </div>
           </div>
-          <button
-            type="button"
-            class="btn-danger btn-compact"
-            onclick="
-              abrirModalConfirmacao(
-                '🔄 Nova Sessão',
-                'Deseja iniciar uma nova sessão? O histórico e timers continuarão salvos.',
-                novaLive,
-              )
-            "
-          >
-            🔄 Nova Sessão
-          </button>
+          <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+            <button
+              type="button"
+              class="btn-gray btn-compact"
+              onclick="abrirModalHistoricoCaixa()"
+            >
+              🧾 Histórico do Caixa
+            </button>
+            <button
+              type="button"
+              class="btn-danger btn-compact"
+              onclick="
+                abrirModalConfirmacao(
+                  '🔄 Nova Sessão',
+                  'Deseja iniciar uma nova sessão? O fechamento atual será salvo no Histórico do Caixa (últimas 3 sessões), e o histórico geral e timers continuarão salvos.',
+                  novaLive,
+                )
+              "
+            >
+              🔄 Nova Sessão
+            </button>
+          </div>
         </div>
         <div id="totaisPorConta" class="account-grid"></div>
       </section>

@@ -1139,6 +1139,97 @@ function fecharModalLixeira() {
   if (document.getElementById("trashModal")) document.getElementById("trashModal").style.display = "none";
 }
 
+// ==========================================
+// 🧾 HISTÓRICO DO CAIXA (ÚLTIMAS 3 SESSÕES)
+// ==========================================
+function abrirModalHistoricoCaixa() {
+  let modal = document.getElementById("modalHistoricoCaixa");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "modalHistoricoCaixa";
+    modal.style.cssText = "position:fixed; inset:0; background:rgba(0,0,0,0.78); z-index:99999; display:none; align-items:center; justify-content:center; padding:16px;";
+    modal.innerHTML = `
+      <div style="background:var(--card-bg, #1a1025); border:1px solid var(--accent, #8e44ff); border-radius:14px; max-width:560px; width:100%; max-height:85vh; display:flex; flex-direction:column; box-shadow:0 12px 40px rgba(0,0,0,0.65); overflow:hidden;">
+        <div style="display:flex; justify-content:space-between; align-items:center; padding:16px 20px; border-bottom:1px solid var(--border, rgba(255,255,255,0.1));">
+          <div>
+            <h3 style="margin:0; color:#fff; font-size:17px;">🧾 Histórico do Caixa</h3>
+            <div style="font-size:12px; color:var(--muted, #aaa); margin-top:2px;">Últimas 3 sessões encerradas antes de zerar</div>
+          </div>
+          <button type="button" class="btn-gray" style="padding:6px 10px; font-size:12px;" onclick="fecharModalHistoricoCaixa()">✕ Fechar</button>
+        </div>
+        <div id="historicoCaixaLista" style="padding:16px 20px; overflow-y:auto; display:flex; flex-direction:column; gap:12px;"></div>
+      </div>
+    `;
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) fecharModalHistoricoCaixa();
+    });
+    document.body.appendChild(modal);
+  }
+
+  renderizarHistoricoCaixa();
+  modal.style.display = "flex";
+}
+
+function fecharModalHistoricoCaixa() {
+  const modal = document.getElementById("modalHistoricoCaixa");
+  if (modal) modal.style.display = "none";
+}
+
+function renderizarHistoricoCaixa() {
+  const container = document.getElementById("historicoCaixaLista");
+  if (!container) return;
+
+  const lista = Array.isArray(state?.historicoSessoes) ? state.historicoSessoes : [];
+  if (lista.length === 0) {
+    container.innerHTML = `
+      <div style="text-align:center; padding:30px 15px; color:var(--muted, #aaa); font-size:13px;">
+        Nenhuma sessão encerrada ainda.<br>
+        Quando você clicar em <b>🔄 Nova Sessão</b>, o fechamento do caixa aparecerá aqui automaticamente (até as 3 últimas).
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = lista.map((s, idx) => {
+    const entradasContas = Object.entries(s.porConta || {});
+    const contasHtml = entradasContas.length > 0
+      ? entradasContas.map(([nome, valor]) => `
+          <div style="display:flex; justify-content:space-between; align-items:center; padding:6px 10px; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.06); border-radius:8px; font-size:12px;">
+            <span style="color:#fff; font-weight:600;">${esc(nome)}</span>
+            <span style="color:var(--accent-light, #b388ff); font-weight:700;">${maskMoney(money(Number(valor) || 0))}</span>
+          </div>
+        `).join("")
+      : `<div style="font-size:12px; color:var(--muted, #aaa);">Sem vendas registradas por conta.</div>`;
+
+    return `
+      <div style="background:var(--bg, #0d0618); border:1px solid var(--border, rgba(255,255,255,0.12)); border-radius:12px; padding:14px;">
+        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap; margin-bottom:10px; padding-bottom:10px; border-bottom:1px dashed rgba(255,255,255,0.1);">
+          <div>
+            <div style="font-size:12px; color:var(--accent-light, #b388ff); font-weight:700;">
+              ${idx === 0 ? "⭐ Último fechamento" : `Fechamento #${idx + 1}`}
+            </div>
+            <div style="font-size:13px; color:#fff; font-weight:600; margin-top:2px;">
+              📅 ${esc(s.data || "—")} às ${esc(s.hora || "—")}
+            </div>
+            <div style="font-size:11px; color:var(--muted, #aaa); margin-top:2px;">
+              ${Number(s.qtdVendas) || 0} pedido(s) · ${Number(s.qtdItens) || 0} item(ns)
+            </div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:11px; color:var(--muted, #aaa);">Total do Caixa</div>
+            <div style="font-size:19px; font-weight:900; color:var(--green, #2ecc71);">
+              ${maskMoney(money(Number(s.total) || 0))}
+            </div>
+          </div>
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(170px, 1fr)); gap:6px;">
+          ${contasHtml}
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
 function valorRapido(v) {
   const input = document.getElementById("valorInput");
   if (!input) return;
@@ -1191,11 +1282,41 @@ function removerTimersConta(i) {
 }
 
 async function novaLive() {
+  const vendasAtuais = Array.isArray(state.vendas) ? state.vendas : [];
+  const totalSessao = vendasAtuais.reduce((acc, v) => acc + Number(v.valor || 0), 0);
+  const qtdItens = vendasAtuais.reduce((acc, v) => acc + (Number(v.quantidade) || 1), 0);
+
+  if (vendasAtuais.length > 0 || totalSessao > 0) {
+    const porConta = typeof totais === 'function' ? { ...totais() } : {};
+    if (Object.keys(porConta).length === 0) {
+      vendasAtuais.forEach(v => {
+        const c = v.conta || "Sem conta";
+        porConta[c] = (porConta[c] || 0) + Number(v.valor || 0);
+      });
+    }
+
+    const d = new Date();
+    const fechamento = {
+      id: `sessao-${Date.now()}`,
+      encerradoEmMs: Date.now(),
+      data: d.toLocaleDateString("pt-BR"),
+      hora: d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
+      total: Number(totalSessao.toFixed(2)),
+      qtdVendas: vendasAtuais.length,
+      qtdItens: qtdItens,
+      porConta
+    };
+
+    if (!Array.isArray(state.historicoSessoes)) state.historicoSessoes = [];
+    state.historicoSessoes.unshift(fechamento);
+    state.historicoSessoes = state.historicoSessoes.slice(0, 3);
+  }
+
   state.vendas = [];
   state.sessaoIniciadaEm = Date.now();
   if (typeof render === 'function') render();
   if (typeof save === 'function') await save();
-  mostrarNotificacao("Nova sessão iniciada!", "sucesso");
+  mostrarNotificacao("Nova sessão iniciada e fechamento salvo no Histórico do Caixa!", "sucesso");
 }
 
 function confirmarRemoverTimersConta(idx, nomeConta) {
