@@ -254,7 +254,7 @@
               type="number"
               min="0"
               step="0.01"
-              placeholder="Ex.: 45,00 (0 = Brinde)"
+              placeholder="Ex.: 45,00"
               oninput="atualizarPreviewVBucks()"
             />
           </div>
@@ -509,13 +509,7 @@
 
         <div class="quick" style="margin-top: 14px; display: flex; flex-wrap: wrap;">
           <span class="small" style="align-self: center">Valores rápidos:</span>
-          <button
-            type="button"
-            onclick="const v=document.getElementById('valorInput'); v.value='0.00'; v.dispatchEvent(new Event('input'));"
-            style="background: rgba(142,68,255,0.2); border: 1px solid var(--accent); color: var(--accent-light); font-weight: 700;"
-          >
-            🎁 Brinde
-          </button>
+          <button type="button" id="btnBrindeRapido" onclick="toggleBrindeBotao()">🎁 Brinde</button>
           <button type="button" onclick="valorRapido(2.5)">R$ 2,50</button>
           <button type="button" onclick="valorRapido(10)">R$ 10</button>
           <button type="button" onclick="valorRapido(12.5)">R$ 12,50</button>

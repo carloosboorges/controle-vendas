@@ -5,12 +5,27 @@
 let clienteOrigemEdicao = null;
 let painelVolumeAberto = false;
 let painelFaixasAberto = false;
+window.modoBrindeAtivo = false;
+
+function toggleBrindeBotao() {
+  toggleBrindeVenda(!window.modoBrindeAtivo);
+}
 
 function toggleBrindeVenda(isBrinde) {
+  window.modoBrindeAtivo = !!isBrinde;
   const valorInput = document.getElementById("valorInput");
+  const btnBrinde = document.getElementById("btnBrindeRapido");
+
+  if (btnBrinde) {
+    btnBrinde.classList.toggle("active", window.modoBrindeAtivo);
+    btnBrinde.style.borderColor = window.modoBrindeAtivo ? "var(--accent, #8e44ff)" : "";
+    btnBrinde.style.color = window.modoBrindeAtivo ? "#fff" : "";
+    btnBrinde.style.background = window.modoBrindeAtivo ? "rgba(142, 68, 255, 0.25)" : "";
+  }
+
   if (!valorInput) return;
 
-  if (isBrinde) {
+  if (window.modoBrindeAtivo) {
     valorInput.value = "0.00";
     valorInput.disabled = true;
     valorInput.style.opacity = "0.6";
@@ -354,8 +369,7 @@ function adicionarVenda() {
   if (typeof limparReservasExpiradas === 'function') limparReservasExpiradas();
   
   const conta = document.getElementById("contaSelect")?.value;
-  const brindeCheckbox = document.getElementById("brindeCheckbox");
-  const isBrinde = !!(brindeCheckbox && brindeCheckbox.checked);
+  const isBrinde = window.modoBrindeAtivo === true;
   const valorInputEl = document.getElementById("valorInput");
   const valorDigitado = isBrinde ? 0 : parseValorMonetario(valorInputEl ? valorInputEl.value : 0);
   const cliente = document.getElementById("clienteInput")?.value.trim();
@@ -524,8 +538,7 @@ function adicionarVenda() {
     const el = document.getElementById(id);
     if (el) el.value = "";
   });
-  if (brindeCheckbox) {
-    brindeCheckbox.checked = false;
+  if (window.modoBrindeAtivo) {
     toggleBrindeVenda(false);
   }
   if (document.getElementById("quantidadeInput")) document.getElementById("quantidadeInput").value = "1";
@@ -1304,9 +1317,7 @@ function renderizarHistoricoCaixa() {
 }
 
 function valorRapido(v) {
-  const brindeCheckbox = document.getElementById("brindeCheckbox");
-  if (brindeCheckbox && brindeCheckbox.checked) {
-    brindeCheckbox.checked = false;
+  if (window.modoBrindeAtivo) {
     toggleBrindeVenda(false);
   }
   const input = document.getElementById("valorInput");
@@ -1456,9 +1467,7 @@ if (elLimparTudo) {
       const el = document.getElementById(id);
       if (el) el.value = "";
     });
-    const brindeCheckbox = document.getElementById("brindeCheckbox");
-    if (brindeCheckbox) {
-      brindeCheckbox.checked = false;
+    if (window.modoBrindeAtivo) {
       toggleBrindeVenda(false);
     }
     if (document.getElementById("quantidadeInput")) document.getElementById("quantidadeInput").value = "1";
@@ -1479,9 +1488,7 @@ if (elLimparTudo) {
 const elLimparValor = document.getElementById("limparSoValorBtn");
 if (elLimparValor) {
   elLimparValor.addEventListener("click", () => {
-    const brindeCheckbox = document.getElementById("brindeCheckbox");
-    if (brindeCheckbox && brindeCheckbox.checked) {
-      brindeCheckbox.checked = false;
+    if (window.modoBrindeAtivo) {
       toggleBrindeVenda(false);
     }
     const valInput = document.getElementById("valorInput");
@@ -1784,8 +1791,7 @@ function render() {
 
 // Recalcula o valor da venda automaticamente ao alterar V-Bucks dos itens
 function recalcularValorVendaPelosItens() {
-  const brindeCheckbox = document.getElementById("brindeCheckbox");
-  if (brindeCheckbox && brindeCheckbox.checked) {
+  if (window.modoBrindeAtivo) {
     const valorInput = document.getElementById("valorInput");
     if (valorInput) valorInput.value = "0.00";
     if (typeof atualizarPreviewVBucks === "function") atualizarPreviewVBucks();
