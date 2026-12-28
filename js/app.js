@@ -1150,12 +1150,15 @@ function abrirModalHistoricoCaixa() {
     modal.style.cssText = "position:fixed; inset:0; background:rgba(0,0,0,0.78); z-index:99999; display:none; align-items:center; justify-content:center; padding:16px;";
     modal.innerHTML = `
       <div style="background:var(--card-bg, #1a1025); border:1px solid var(--accent, #8e44ff); border-radius:14px; max-width:560px; width:100%; max-height:85vh; display:flex; flex-direction:column; box-shadow:0 12px 40px rgba(0,0,0,0.65); overflow:hidden;">
-        <div style="display:flex; justify-content:space-between; align-items:center; padding:16px 20px; border-bottom:1px solid var(--border, rgba(255,255,255,0.1));">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:16px 20px; border-bottom:1px solid var(--border, rgba(255,255,255,0.1)); flex-wrap:wrap;">
           <div>
             <h3 style="margin:0; color:#fff; font-size:17px;">🧾 Histórico do Caixa</h3>
             <div style="font-size:12px; color:var(--muted, #aaa); margin-top:2px;">Últimas 3 sessões encerradas antes de zerar</div>
           </div>
-          <button type="button" class="btn-gray" style="padding:6px 10px; font-size:12px;" onclick="fecharModalHistoricoCaixa()">✕ Fechar</button>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <button type="button" class="btn-danger" id="btnLimparHistoricoCaixa" style="padding:6px 10px; font-size:12px;" onclick="limparHistoricoCaixa()">🧹 Limpar</button>
+            <button type="button" class="btn-gray" style="padding:6px 10px; font-size:12px;" onclick="fecharModalHistoricoCaixa()">✕ Fechar</button>
+          </div>
         </div>
         <div id="historicoCaixaLista" style="padding:16px 20px; overflow-y:auto; display:flex; flex-direction:column; gap:12px;"></div>
       </div>
@@ -1175,11 +1178,41 @@ function fecharModalHistoricoCaixa() {
   if (modal) modal.style.display = "none";
 }
 
+function limparHistoricoCaixa() {
+  const lista = Array.isArray(state?.historicoSessoes) ? state.historicoSessoes : [];
+  if (lista.length === 0) {
+    mostrarNotificacao("O Histórico do Caixa já está vazio.", "info");
+    return;
+  }
+
+  const executarLimpeza = async () => {
+    state.historicoSessoes = [];
+    renderizarHistoricoCaixa();
+    if (typeof save === "function") await save();
+    mostrarNotificacao("🧹 Histórico do Caixa limpo com sucesso!", "sucesso");
+  };
+
+  if (typeof abrirModalConfirmacao === "function") {
+    abrirModalConfirmacao(
+      "🧹 Limpar Histórico do Caixa",
+      "Deseja apagar todos os fechamentos salvos no Histórico do Caixa? Isso não apaga o histórico geral de vendas.",
+      executarLimpeza
+    );
+  } else {
+    executarLimpeza();
+  }
+}
+
 function renderizarHistoricoCaixa() {
   const container = document.getElementById("historicoCaixaLista");
   if (!container) return;
 
   const lista = Array.isArray(state?.historicoSessoes) ? state.historicoSessoes : [];
+  const btnLimpar = document.getElementById("btnLimparHistoricoCaixa");
+  if (btnLimpar) {
+    btnLimpar.style.display = lista.length > 0 ? "inline-flex" : "none";
+  }
+
   if (lista.length === 0) {
     container.innerHTML = `
       <div style="text-align:center; padding:30px 15px; color:var(--muted, #aaa); font-size:13px;">
@@ -1190,8 +1223,18 @@ function renderizarHistoricoCaixa() {
     return;
   }
 
+  const ordemContas = (state?.contas || []).map(c => c.nome);
+
   container.innerHTML = lista.map((s, idx) => {
-    const entradasContas = Object.entries(s.porConta || {});
+    const entradasContas = Object.entries(s.porConta || {}).sort(([nomeA], [nomeB]) => {
+      const idxA = ordemContas.indexOf(nomeA);
+      const idxB = ordemContas.indexOf(nomeB);
+      if (idxA === -1 && idxB === -1) return nomeA.localeCompare(nomeB);
+      if (idxA === -1) return 1;
+      if (idxB === -1) return -1;
+      return idxA - idxB;
+    });
+
     const contasHtml = entradasContas.length > 0
       ? entradasContas.map(([nome, valor]) => `
           <div style="display:flex; justify-content:space-between; align-items:center; padding:6px 10px; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.06); border-radius:8px; font-size:12px;">
