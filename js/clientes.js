@@ -8,6 +8,10 @@ let clientesTermoBusca = "";
 let clienteEmEdicaoId = null;
 let clienteEmEdicaoNome = null;
 
+function ehPedidoBrinde(v) {
+  return !!(v && (v.brinde === true || Number(v.valor || 0) === 0));
+}
+
 function filtrarClientesInput(val) {
   clientesTermoBusca = String(val || "").trim().toLowerCase();
   clientesPaginaAtual = 1;
@@ -36,9 +40,24 @@ function abrirModalDetalhesCliente(id, nome) {
     const vId = v.clienteId || String(v.cliente || "").trim();
     return vId === id || String(v.cliente || "").trim().toLowerCase() === String(nome).trim().toLowerCase();
   }).reverse();
-  
-  const totalGasto = clientePedidos.reduce((acc, v) => acc + Number(v.valor || 0), 0);
-  const totalVbucks = clientePedidos.reduce((acc, v) => acc + (v.vbucks !== undefined ? Number(v.vbucks) : valorParaVBucks(v.valor, v.valorBaseMomento)), 0);
+
+  let totalGasto = 0;
+  let totalVbucksPagos = 0;
+  let totalVbucksBrindes = 0;
+  let qtdPagos = 0;
+  let qtdBrindes = 0;
+
+  clientePedidos.forEach(v => {
+    const vb = v.vbucks !== undefined ? Number(v.vbucks) : valorParaVBucks(v.valor, v.valorBaseMomento);
+    if (ehPedidoBrinde(v)) {
+      qtdBrindes += 1;
+      totalVbucksBrindes += vb;
+    } else {
+      qtdPagos += 1;
+      totalGasto += Number(v.valor || 0);
+      totalVbucksPagos += vb;
+    }
+  });
   
   let wpp = "—";
   let tk = "—";
@@ -152,26 +171,44 @@ function abrirModalDetalhesCliente(id, nome) {
   const vbucksEl = document.getElementById("detalhesClienteTotalVbucks");
   if (vbucksEl) {
     vbucksEl.style.color = "#ffb74d";
-    vbucksEl.textContent = `🪙 ${formatVBucks(totalVbucks)} VB`;
+    vbucksEl.innerHTML = `
+      <div>🪙 ${formatVBucks(totalVbucksPagos)} VB</div>
+      ${totalVbucksBrindes > 0 ? `<div style="font-size: 11px; color: var(--accent-light, #c084fc); font-weight: 700; margin-top: 3px;">🎁 + ${formatVBucks(totalVbucksBrindes)} VB em brindes</div>` : ""}
+    `;
   }
   
   const pedidosEl = document.getElementById("detalhesClienteTotalPedidos");
-  if (pedidosEl) pedidosEl.textContent = clientePedidos.length;
+  if (pedidosEl) {
+    pedidosEl.innerHTML = `
+      <div>${clientePedidos.length}</div>
+      ${qtdBrindes > 0 ? `<div style="font-size: 11px; color: var(--accent-light, #c084fc); font-weight: 700; margin-top: 3px;">${qtdPagos} pagos · ${qtdBrindes} ${qtdBrindes === 1 ? "brinde" : "brindes"}</div>` : ""}
+    `;
+  }
   
   const listaHtml = clientePedidos.map((v, index) => {
     const vb = v.vbucks !== undefined ? Number(v.vbucks) : valorParaVBucks(v.valor, v.valorBaseMomento);
     const numeroPedido = clientePedidos.length - index;
+    const isBrinde = ehPedidoBrinde(v);
+    const badgeBrindeHtml = isBrinde
+      ? `<span style="display:inline-flex; align-items:center; gap:4px; background: linear-gradient(135deg, #8e44ff, #c084fc); color:#fff; font-size:10px; font-weight:800; padding:3px 8px; border-radius:6px; letter-spacing:0.5px;">🎁 BRINDE</span>`
+      : "";
+    const obsHtml = v.observacao
+      ? `<div style="margin-top:4px; padding:5px 10px; background:rgba(142,68,255,0.12); border:1px solid rgba(142,68,255,0.25); border-radius:6px; font-size:11px; color:var(--accent-light, #d8b4fe);">💬 Observação: ${esc(v.observacao)}</div>`
+      : "";
+
     return `
-      <div style="background: transparent; border: 1px solid var(--border); padding: 14px; border-radius: 12px; display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px;">
+      <div style="background: transparent; border: 1px solid ${isBrinde ? 'rgba(142,68,255,0.45)' : 'var(--border)'}; padding: 14px; border-radius: 12px; display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px;">
         <div style="display: flex; flex-direction: column; gap: 6px; max-width: 70%;">
           <div style="font-size: 13px; font-weight: 800; color: var(--accent-light);">📦 Pedido #${numeroPedido} · Conta: <span style="color: #fff; font-weight: 600;">${esc(v.conta)}</span></div>
           <div style="font-size: 13px; color: var(--muted); font-weight: 600;">🎮 Nick: <span style="color: #fff; font-weight: 800;">${esc(v.nickCliente)}</span></div>
           <div style="font-size: 13px; color: #fff; margin-top: 2px;">${typeof renderizarListaItensHtml === 'function' ? renderizarListaItensHtml(v.itens || [v.item], v.conta) : esc(v.item)}</div>
           <div style="font-size: 12px; color: var(--muted); margin-top: 2px;">📅 ${esc(v.data)} às ${esc(v.hora)}</div>
+          ${obsHtml}
         </div>
         <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 8px;">
-          <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 2px;">
+          <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 4px;">
             <div style="color: var(--green); font-size: 17px; font-weight: 900;">${money(v.valor)}</div>
+            ${badgeBrindeHtml}
             <div style="color: #ffb74d; font-size: 12px; font-weight: 800;">🪙 ${formatVBucks(vb)} VB</div>
           </div>
           <button type="button" class="btn-gray" style="padding: 4px 10px; font-size: 11px; border-radius: 6px;" onclick="fecharModalDetalhesCliente(); abrirModalEdicaoPorId('${esc(v.id)}', '${esc(id)}', '${esc(nome)}')">✏️ Editar Pedido</button>
@@ -306,7 +343,7 @@ function renderizarHistoricoClientesCompleto() {
   if (state.clientesInfo) {
     Object.entries(state.clientesInfo).forEach(([id, info]) => {
       if (info && info.nome && !clientesMap[id]) {
-        clientesMap[id] = { id: id, nome: info.nome, totalGasto: 0, totalVbucks: 0, totalPedidos: 0, searchString: info.nome.toLowerCase() };
+        clientesMap[id] = { id: id, nome: info.nome, totalGasto: 0, totalVbucks: 0, totalVbucksBrindes: 0, totalPedidos: 0, totalBrindes: 0, searchString: info.nome.toLowerCase() };
       }
     });
   }
@@ -317,10 +354,16 @@ function renderizarHistoricoClientesCompleto() {
     
     if (!nomeCliente) return;
     if (!clientesMap[id]) {
-      clientesMap[id] = { id: id, nome: nomeCliente, totalGasto: 0, totalVbucks: 0, totalPedidos: 0, searchString: nomeCliente.toLowerCase() };
+      clientesMap[id] = { id: id, nome: nomeCliente, totalGasto: 0, totalVbucks: 0, totalVbucksBrindes: 0, totalPedidos: 0, totalBrindes: 0, searchString: nomeCliente.toLowerCase() };
     }
-    clientesMap[id].totalGasto += Number(v.valor || 0);
-    clientesMap[id].totalVbucks += v.vbucks !== undefined ? Number(v.vbucks) : valorParaVBucks(v.valor, v.valorBaseMomento);
+    const vb = v.vbucks !== undefined ? Number(v.vbucks) : valorParaVBucks(v.valor, v.valorBaseMomento);
+    if (ehPedidoBrinde(v)) {
+      clientesMap[id].totalBrindes += 1;
+      clientesMap[id].totalVbucksBrindes += vb;
+    } else {
+      clientesMap[id].totalGasto += Number(v.valor || 0);
+      clientesMap[id].totalVbucks += vb;
+    }
     clientesMap[id].totalPedidos += 1;
     const tkLimpo = String(v.tiktok || "").toLowerCase().replace(/@/g, "");
     const wppLimpo = String(v.whatsapp || "").toLowerCase().replace(/\D/g, "");
@@ -376,13 +419,15 @@ function renderizarHistoricoClientesCompleto() {
             
             // Usa o ranking real carimbado lá em cima em vez do índice da pesquisa!
             const trofeuHtml = `<span style="font-size: 13px; font-weight:700; color:var(--muted);">#${c.rankingReal}</span>`;
+            const brindeQtdSub = c.totalBrindes > 0 ? `<div style="font-size:10px; color:var(--accent-light, #c084fc); font-weight:700;">🎁 ${c.totalBrindes} ${c.totalBrindes === 1 ? "brinde" : "brindes"}</div>` : "";
+            const brindeVbSub = c.totalVbucksBrindes > 0 ? `<div style="font-size:10px; color:var(--accent-light, #c084fc); font-weight:700;">+ ${formatVBucks(c.totalVbucksBrindes)} VB</div>` : "";
 
             return `
               <tr style="cursor: pointer; transition: background 0.15s;" onmouseover="this.style.background='rgba(142,68,255,0.08)'" onmouseout="this.style.background='transparent'" onclick="abrirModalDetalhesCliente('${esc(c.id).replace(/'/g, "\\'")}', '${esc(c.nome).replace(/'/g, "\\'")}')">
                 <td style="padding:12px; border-bottom:1px solid var(--border); text-align:left;">${trofeuHtml}</td>
                 <td style="padding:12px; border-bottom:1px solid var(--border); font-weight:700; color:var(--accent-light);">👤 ${esc(c.nome)}${obsIcon} 🔍</td>
-                <td style="padding:12px; text-align:center; border-bottom:1px solid var(--border); color:var(--muted); font-weight:700;">${c.totalPedidos}</td>
-                <td style="padding:12px; text-align:center; border-bottom:1px solid var(--border); color:var(--green); font-weight:700;">🪙 ${formatVBucks(c.totalVbucks)} VB</td>
+                <td style="padding:12px; text-align:center; border-bottom:1px solid var(--border); color:var(--muted); font-weight:700;">${c.totalPedidos}${brindeQtdSub}</td>
+                <td style="padding:12px; text-align:center; border-bottom:1px solid var(--border); color:var(--green); font-weight:700;">🪙 ${formatVBucks(c.totalVbucks)} VB${brindeVbSub}</td>
                 <td style="padding:12px; text-align:center; border-bottom:1px solid var(--border); color:var(--green); font-weight:900;">${money(c.totalGasto)}</td>
               </tr>
             `;
