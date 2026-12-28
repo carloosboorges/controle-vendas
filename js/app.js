@@ -6,6 +6,25 @@ let clienteOrigemEdicao = null;
 let painelVolumeAberto = false;
 let painelFaixasAberto = false;
 
+function toggleBrindeVenda(isBrinde) {
+  const valorInput = document.getElementById("valorInput");
+  if (!valorInput) return;
+
+  if (isBrinde) {
+    valorInput.value = "0.00";
+    valorInput.disabled = true;
+    valorInput.style.opacity = "0.6";
+  } else {
+    valorInput.disabled = false;
+    valorInput.style.opacity = "1";
+    valorInput.value = "";
+    if (typeof recalcularValorVendaPelosItens === "function") {
+      recalcularValorVendaPelosItens();
+    }
+  }
+  if (typeof atualizarPreviewVBucks === "function") atualizarPreviewVBucks();
+}
+
 function salvarValorBaseNormal(valor) {
   if (!state) return;
   const num = parseValorMonetario(valor);
@@ -335,8 +354,10 @@ function adicionarVenda() {
   if (typeof limparReservasExpiradas === 'function') limparReservasExpiradas();
   
   const conta = document.getElementById("contaSelect")?.value;
+  const brindeCheckbox = document.getElementById("brindeCheckbox");
+  const isBrinde = !!(brindeCheckbox && brindeCheckbox.checked);
   const valorInputEl = document.getElementById("valorInput");
-  const valorDigitado = parseValorMonetario(valorInputEl ? valorInputEl.value : 0);
+  const valorDigitado = isBrinde ? 0 : parseValorMonetario(valorInputEl ? valorInputEl.value : 0);
   const cliente = document.getElementById("clienteInput")?.value.trim();
   const nickCliente = document.getElementById("nickClienteInput")?.value.trim();
   let whatsapp = document.getElementById("whatsappInput")?.value.trim() || "";
@@ -360,7 +381,7 @@ function adicionarVenda() {
   }
 
   if (!conta) { mostrarNotificacao("⚠️ Por favor, selecione uma Conta!", "erro"); return; }
-  if (!valorDigitado || isNaN(valorDigitado) || valorDigitado <= 0) { mostrarNotificacao("⚠️ Por favor, informe o Valor da venda!", "erro"); return; }
+  if (!isBrinde && (!valorDigitado || isNaN(valorDigitado) || valorDigitado <= 0)) { mostrarNotificacao("⚠️ Por favor, informe o Valor da venda!", "erro"); return; }
   if (!cliente) { mostrarNotificacao("⚠️ Por favor, informe o Nome do Cliente!", "erro"); return; }
   if (!nickCliente) { mostrarNotificacao("⚠️ Por favor, informe o Nick do Cliente!", "erro"); return; }
   if (!primeiroItem) { mostrarNotificacao("⚠️ Por favor, informe o nome do Item!", "erro"); return; }
@@ -396,7 +417,9 @@ function adicionarVenda() {
   }
 
   const somaVbucksItens = itens.reduce((acc, it) => acc + (Number(it.vbucks) || 0), 0);
-  const vbucksNecessarios = somaVbucksItens > 0 ? somaVbucksItens : (typeof valorParaVBucks === 'function' ? valorParaVBucks(valorDigitado) : Math.round((valorDigitado / baseAtual) * 100));
+  const vbucksNecessarios = somaVbucksItens > 0
+    ? somaVbucksItens
+    : (isBrinde ? 0 : (typeof valorParaVBucks === 'function' ? valorParaVBucks(valorDigitado) : Math.round((valorDigitado / baseAtual) * 100)));
 
   const itensVbucksLista = itens.map(it => Number(it.vbucks) || 0);
   const valorOriginalCalculado = typeof calcularPrecoPorVbucks === 'function'
@@ -460,6 +483,7 @@ function adicionarVenda() {
     conta, bancoId: bancoIdPrincipal,
     valor: Number(valorDigitado),
     valorOriginal: valorOriginalCalculado,
+    brinde: isBrinde,
     vbucks: vbucksNecessarios,
     valorBaseMomento: baseAtual, quantidade, cliente, nickCliente,
     observacao, item: itens[0] || "", itens, whatsapp, tiktok,
@@ -500,6 +524,10 @@ function adicionarVenda() {
     const el = document.getElementById(id);
     if (el) el.value = "";
   });
+  if (brindeCheckbox) {
+    brindeCheckbox.checked = false;
+    toggleBrindeVenda(false);
+  }
   if (document.getElementById("quantidadeInput")) document.getElementById("quantidadeInput").value = "1";
   if (document.getElementById("dataEnvioInput")) document.getElementById("dataEnvioInput").value = "";
   if (document.getElementById("labelAgendaData")) document.getElementById("labelAgendaData").textContent = "Hoje";
@@ -516,7 +544,7 @@ function adicionarVenda() {
   if (typeof render === 'function') render();
   if (typeof save === 'function') save(); 
   
-  mostrarNotificacao("✅ Venda registrada com sucesso!", "sucesso");
+  mostrarNotificacao(isBrinde ? "🎁 Brinde registrado com sucesso!" : "✅ Venda registrada com sucesso!", "sucesso");
 }
 
 function dispararEnvioItemAvulso(i) {
@@ -1147,7 +1175,7 @@ function abrirModalHistoricoCaixa() {
   if (!modal) {
     modal = document.createElement("div");
     modal.id = "modalHistoricoCaixa";
-    modal.style.cssText = "position:fixed; inset:0; background:rgba(0,0,0,0.78); z-index:99999; display:none; align-items:center; justify-content:center; padding:16px;";
+    modal.style.cssText = "position:fixed; inset:0; background:rgba(0,0,0,0.78); z-index:9000; display:none; align-items:center; justify-content:center; padding:16px;";
     modal.innerHTML = `
       <div style="background:var(--card-bg, #1a1025); border:1px solid var(--accent, #8e44ff); border-radius:14px; max-width:560px; width:100%; max-height:85vh; display:flex; flex-direction:column; box-shadow:0 12px 40px rgba(0,0,0,0.65); overflow:hidden;">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:16px 20px; border-bottom:1px solid var(--border, rgba(255,255,255,0.1)); flex-wrap:wrap;">
@@ -1167,6 +1195,8 @@ function abrirModalHistoricoCaixa() {
       if (e.target === modal) fecharModalHistoricoCaixa();
     });
     document.body.appendChild(modal);
+  } else {
+    modal.style.zIndex = "9000";
   }
 
   renderizarHistoricoCaixa();
@@ -1274,6 +1304,11 @@ function renderizarHistoricoCaixa() {
 }
 
 function valorRapido(v) {
+  const brindeCheckbox = document.getElementById("brindeCheckbox");
+  if (brindeCheckbox && brindeCheckbox.checked) {
+    brindeCheckbox.checked = false;
+    toggleBrindeVenda(false);
+  }
   const input = document.getElementById("valorInput");
   if (!input) return;
   
@@ -1421,6 +1456,11 @@ if (elLimparTudo) {
       const el = document.getElementById(id);
       if (el) el.value = "";
     });
+    const brindeCheckbox = document.getElementById("brindeCheckbox");
+    if (brindeCheckbox) {
+      brindeCheckbox.checked = false;
+      toggleBrindeVenda(false);
+    }
     if (document.getElementById("quantidadeInput")) document.getElementById("quantidadeInput").value = "1";
     if (document.getElementById("dataEnvioInput")) document.getElementById("dataEnvioInput").value = "";
     if (document.getElementById("labelAgendaData")) document.getElementById("labelAgendaData").textContent = "Hoje";
@@ -1439,6 +1479,11 @@ if (elLimparTudo) {
 const elLimparValor = document.getElementById("limparSoValorBtn");
 if (elLimparValor) {
   elLimparValor.addEventListener("click", () => {
+    const brindeCheckbox = document.getElementById("brindeCheckbox");
+    if (brindeCheckbox && brindeCheckbox.checked) {
+      brindeCheckbox.checked = false;
+      toggleBrindeVenda(false);
+    }
     const valInput = document.getElementById("valorInput");
     if (valInput) {
       valInput.value = "";
@@ -1739,6 +1784,14 @@ function render() {
 
 // Recalcula o valor da venda automaticamente ao alterar V-Bucks dos itens
 function recalcularValorVendaPelosItens() {
+  const brindeCheckbox = document.getElementById("brindeCheckbox");
+  if (brindeCheckbox && brindeCheckbox.checked) {
+    const valorInput = document.getElementById("valorInput");
+    if (valorInput) valorInput.value = "0.00";
+    if (typeof atualizarPreviewVBucks === "function") atualizarPreviewVBucks();
+    return;
+  }
+
   const container = document.getElementById("itensGroupContainer");
   const inputsVb = container
     ? Array.from(container.querySelectorAll('input[id^="itemVbucksInput_"]'))
