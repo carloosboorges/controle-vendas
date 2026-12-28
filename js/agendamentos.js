@@ -165,8 +165,12 @@ function agendarVenda() {
   if (typeof limparReservasExpiradas === 'function') limparReservasExpiradas();
   
   const conta = document.getElementById("contaSelect")?.value;
+  const brindeCheckbox = document.getElementById("brindeCheckbox");
+  const isBrinde = !!(brindeCheckbox && brindeCheckbox.checked);
   const valorInputEl = document.getElementById("valorInput");
-  const valorDigitado = typeof parseValorMonetario === 'function' ? parseValorMonetario(valorInputEl ? valorInputEl.value : 0) : parseFloat(valorInputEl ? valorInputEl.value : 0);
+  const valorDigitado = isBrinde
+    ? 0
+    : (typeof parseValorMonetario === 'function' ? parseValorMonetario(valorInputEl ? valorInputEl.value : 0) : parseFloat(valorInputEl ? valorInputEl.value : 0));
   const cliente = document.getElementById("clienteInput")?.value.trim();
   const nickCliente = document.getElementById("nickClienteInput")?.value.trim();
   const whatsapp = document.getElementById("whatsappInput")?.value.trim() || "";
@@ -204,7 +208,7 @@ function agendarVenda() {
   }
 
   if (!conta) { mostrarNotificacao("⚠️ Por favor, selecione uma Conta!", "erro"); return; }
-  if (!valorDigitado || isNaN(valorDigitado) || valorDigitado <= 0) { mostrarNotificacao("⚠️ Por favor, informe o Valor da venda!", "erro"); return; }
+  if (!isBrinde && (!valorDigitado || isNaN(valorDigitado) || valorDigitado <= 0)) { mostrarNotificacao("⚠️ Por favor, informe o Valor da venda!", "erro"); return; }
   if (!cliente) { mostrarNotificacao("⚠️ Por favor, informe o Nome do Cliente!", "erro"); return; }
   if (!nickCliente) { mostrarNotificacao("⚠️ Por favor, informe o Nick do Cliente!", "erro"); return; }
   if (!primeiroItem) { mostrarNotificacao("⚠️ Por favor, informe o nome do Item!", "erro"); return; }
@@ -283,7 +287,7 @@ function agendarVenda() {
   window.ignorarAvisoLimiteAgendamento = false;
 
   const somaVbucksItens = itens.reduce((acc, it) => acc + (Number(it.vbucks) || 0), 0);
-  const vbucksNecessarios = somaVbucksItens > 0 ? somaVbucksItens : Math.round((valorDigitado / baseAtual) * 100);
+  const vbucksNecessarios = somaVbucksItens > 0 ? somaVbucksItens : (isBrinde ? 0 : Math.round((valorDigitado / baseAtual) * 100));
   
   const descontosPorConta = {};
   itens.forEach(it => {
@@ -311,6 +315,7 @@ function agendarVenda() {
     id: `agenda-${Date.now()}`, 
     clienteId: clienteId, 
     conta, valor: Number(valorDigitado), 
+    brinde: isBrinde,
     vbucks: vbucksNecessarios, 
     valorBaseMomento: baseAtual, 
     quantidade, cliente, nickCliente, 
@@ -330,6 +335,10 @@ function agendarVenda() {
   ["valorInput", "clienteInput", "clienteIdInput", "nickClienteInput", "whatsappInput", "tiktokInput", "observacaoInput", "dataEnvioInput"].forEach(id => {
     const el = document.getElementById(id); if (el) el.value = "";
   });
+  if (brindeCheckbox) {
+    brindeCheckbox.checked = false;
+    if (typeof toggleBrindeVenda === 'function') toggleBrindeVenda(false);
+  }
   if (document.getElementById("quantidadeInput")) document.getElementById("quantidadeInput").value = "1";
   if (document.getElementById("labelAgendaData")) document.getElementById("labelAgendaData").textContent = "Hoje";
   
@@ -666,8 +675,13 @@ function renderizarAgendamentos() {
         }
     }
 
+    const isBrindeAgenda = a.brinde === true;
+    const brindeBadgeAgenda = isBrindeAgenda
+      ? `<div style="margin-top: 4px; font-size: 11px; color: #fff; background: linear-gradient(135deg, #8e44ff, #c0392b); padding: 2px 8px; border-radius: 6px; font-weight: 800; letter-spacing: 0.4px; display: inline-flex; align-items: center; gap: 4px;">🎁 BRINDE</div>`
+      : "";
+
     let descontoHtmlAgenda = "";
-    if (vb > 0) {
+    if (!isBrindeAgenda && vb > 0) {
         const baseMomentoAgenda = a.valorBaseMomento || state.valorBase100 || 2.5;
         const valorSemDesconto = (vb / 100) * baseMomentoAgenda;
         const diferencaDesconto = valorSemDesconto - Number(a.valor || 0);
@@ -704,6 +718,7 @@ function renderizarAgendamentos() {
             <div style="display: flex; flex-direction: column; align-items: flex-end;">
                ${breakdownHtmlAgenda ? `<div style="font-size: 10px; color: var(--muted); text-transform: uppercase; font-weight: 800; margin-bottom: 2px;">Total da Pré-venda</div>` : ''}
                <div class="history-value" style="margin: 0; font-size: 22px;">${money(a.valor)}</div>
+               ${brindeBadgeAgenda}
                ${descontoHtmlAgenda}
             </div>
           </div>

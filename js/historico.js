@@ -195,35 +195,43 @@ function renderizarListaHistorico() {
     historicoContainer.innerHTML = `<div class="empty">Nenhuma venda encontrada.</div>`;
   } else {
     historicoContainer.innerHTML = itensPagina.map(v => {
-      
+      const isBrinde = v.brinde === true;
       let diferencaDesconto = 0;
       let vb = 0;
       const baseMomento = Number(v.valorBaseMomento || state.valorBase100 || 2.5);
 
       if (v.vbucks !== undefined && Number(v.vbucks) > 0) {
         vb = Number(v.vbucks);
-        let valorIdealSemDesconto = 0;
+        if (!isBrinde) {
+          let valorIdealSemDesconto = 0;
 
-        if (v.valorOriginal !== undefined && Number(v.valorOriginal) > 0) {
-          valorIdealSemDesconto = Number(v.valorOriginal);
-        } else if (typeof calcularPrecoPorVbucks === 'function') {
-          const itensVbLista = Array.isArray(v.itens)
-            ? v.itens.map(it => Number(it?.vbucks) || 0).filter(n => n > 0)
-            : [];
-          valorIdealSemDesconto = calcularPrecoPorVbucks(vb, itensVbLista);
-        } else {
-          valorIdealSemDesconto = (vb / 100) * baseMomento;
+          if (v.valorOriginal !== undefined && Number(v.valorOriginal) > 0) {
+            valorIdealSemDesconto = Number(v.valorOriginal);
+          } else if (typeof calcularPrecoPorVbucks === 'function') {
+            const itensVbLista = Array.isArray(v.itens)
+              ? v.itens.map(it => Number(it?.vbucks) || 0).filter(n => n > 0)
+              : [];
+            valorIdealSemDesconto = calcularPrecoPorVbucks(vb, itensVbLista);
+          } else {
+            valorIdealSemDesconto = (vb / 100) * baseMomento;
+          }
+
+          diferencaDesconto = valorIdealSemDesconto - Number(v.valor || 0);
         }
-
-        diferencaDesconto = valorIdealSemDesconto - Number(v.valor || 0);
       } else {
-        vb = typeof valorParaVBucks === 'function' ? valorParaVBucks(v.valor, baseMomento) : Math.round((Number(v.valor || 0) / baseMomento) * 100);
+        vb = isBrinde
+          ? 0
+          : (typeof valorParaVBucks === 'function' ? valorParaVBucks(v.valor, baseMomento) : Math.round((Number(v.valor || 0) / baseMomento) * 100));
         diferencaDesconto = 0; 
       }
 
       if (Math.abs(diferencaDesconto) < 0.1) diferencaDesconto = 0;
 
-      const descontoHtml = diferencaDesconto > 0.01 
+      const brindeBadgeHtml = isBrinde
+        ? `<div style="margin-top: 4px; font-size: 11px; color: #fff; background: linear-gradient(135deg, #8e44ff, #c0392b); padding: 2px 8px; border-radius: 6px; font-weight: 800; letter-spacing: 0.4px; display: inline-flex; align-items: center; gap: 4px;">🎁 BRINDE</div>`
+        : "";
+
+      const descontoHtml = (!isBrinde && diferencaDesconto > 0.01)
         ? `<div style="margin-top: 4px; font-size: 11px; color: #ffb74d; font-weight: 700;">🏷️ Desconto aplicado: -${money(diferencaDesconto)}</div>` 
         : "";
 
@@ -272,7 +280,7 @@ function renderizarListaHistorico() {
       let breakdownHtml = "";
       const listaItensBreakdown = Array.isArray(v.itens) && v.itens.length > 0 ? v.itens : (v.item ? [{ tipo: "Outro", nome: v.item }] : []);
       
-      if (listaItensBreakdown.length > 1) {
+      if (listaItensBreakdown.length > 1 && !isBrinde) {
           const vbTotal = v.vbucks !== undefined ? Number(v.vbucks) : valorParaVBucks(v.valor, v.valorBaseMomento);
           const valorTotal = Number(v.valor || 0);
           let linhasSubtotais = "";
@@ -323,6 +331,7 @@ function renderizarListaHistorico() {
                  ${breakdownHtml ? `<div style="font-size: 10px; color: var(--muted); text-transform: uppercase; font-weight: 800; margin-bottom: 2px;">Total da Venda</div>` : ''}
                  <div class="history-value">${money(v.valor)}</div>
               </div>
+              ${brindeBadgeHtml}
               ${descontoHtml}
             </div>
             
