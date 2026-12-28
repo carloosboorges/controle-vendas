@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>Putz Story — Controle de Vendas</title>
+    <title>Putz Store — Controle de Vendas</title>
 
     <!-- CSS Modularizado -->
     <link rel="stylesheet" href="css/base.css" />
@@ -78,7 +78,7 @@
         <div class="logo-area">
           <img
             src="logo.png/putz-store2.png"
-            alt="Putz Story Logo"
+            alt="Putz Store Logo"
             class="brand-logo"
           />
           <div class="subtitle">
@@ -252,20 +252,11 @@
             <input
               id="valorInput"
               type="number"
-              min="0.01"
+              min="0"
               step="0.01"
-              placeholder="Ex.: 45,00"
+              placeholder="Ex.: 45,00 (0 = Brinde)"
               oninput="atualizarPreviewVBucks()"
             />
-            <label style="display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; color: var(--accent-light); cursor: pointer; font-weight: 600;">
-              <input
-                type="checkbox"
-                id="brindeCheckbox"
-                onchange="toggleBrindeVenda(this.checked)"
-                style="width: 15px; height: 15px; accent-color: var(--accent, #8e44ff); cursor: pointer;"
-              />
-              🎁 É brinde (R$ 0,00)
-            </label>
           </div>
 
           <div class="field" style="max-width: 180px; min-width: 140px">
@@ -518,6 +509,13 @@
 
         <div class="quick" style="margin-top: 14px; display: flex; flex-wrap: wrap;">
           <span class="small" style="align-self: center">Valores rápidos:</span>
+          <button
+            type="button"
+            onclick="const v=document.getElementById('valorInput'); v.value='0.00'; v.dispatchEvent(new Event('input'));"
+            style="background: rgba(142,68,255,0.2); border: 1px solid var(--accent); color: var(--accent-light); font-weight: 700;"
+          >
+            🎁 Brinde
+          </button>
           <button type="button" onclick="valorRapido(2.5)">R$ 2,50</button>
           <button type="button" onclick="valorRapido(10)">R$ 10</button>
           <button type="button" onclick="valorRapido(12.5)">R$ 12,50</button>
