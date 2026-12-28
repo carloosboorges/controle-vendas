@@ -165,12 +165,12 @@ function agendarVenda() {
   if (typeof limparReservasExpiradas === 'function') limparReservasExpiradas();
   
   const conta = document.getElementById("contaSelect")?.value;
-  const brindeCheckbox = document.getElementById("brindeCheckbox");
-  const isBrinde = !!(brindeCheckbox && brindeCheckbox.checked);
   const valorInputEl = document.getElementById("valorInput");
-  const valorDigitado = isBrinde
-    ? 0
-    : (typeof parseValorMonetario === 'function' ? parseValorMonetario(valorInputEl ? valorInputEl.value : 0) : parseFloat(valorInputEl ? valorInputEl.value : 0));
+  const rawValor = String(valorInputEl ? valorInputEl.value : "").trim();
+  const valorDigitado = rawValor === ""
+    ? NaN
+    : (typeof parseValorMonetario === 'function' ? parseValorMonetario(rawValor) : parseFloat(rawValor.replace(',', '.')));
+  const isBrinde = !isNaN(valorDigitado) && valorDigitado === 0;
   const cliente = document.getElementById("clienteInput")?.value.trim();
   const nickCliente = document.getElementById("nickClienteInput")?.value.trim();
   const whatsapp = document.getElementById("whatsappInput")?.value.trim() || "";
@@ -208,7 +208,7 @@ function agendarVenda() {
   }
 
   if (!conta) { mostrarNotificacao("⚠️ Por favor, selecione uma Conta!", "erro"); return; }
-  if (!isBrinde && (!valorDigitado || isNaN(valorDigitado) || valorDigitado <= 0)) { mostrarNotificacao("⚠️ Por favor, informe o Valor da venda!", "erro"); return; }
+  if (rawValor === "" || isNaN(valorDigitado) || valorDigitado < 0) { mostrarNotificacao("⚠️ Por favor, informe o Valor da venda!", "erro"); return; }
   if (!cliente) { mostrarNotificacao("⚠️ Por favor, informe o Nome do Cliente!", "erro"); return; }
   if (!nickCliente) { mostrarNotificacao("⚠️ Por favor, informe o Nick do Cliente!", "erro"); return; }
   if (!primeiroItem) { mostrarNotificacao("⚠️ Por favor, informe o nome do Item!", "erro"); return; }
@@ -335,10 +335,6 @@ function agendarVenda() {
   ["valorInput", "clienteInput", "clienteIdInput", "nickClienteInput", "whatsappInput", "tiktokInput", "observacaoInput", "dataEnvioInput"].forEach(id => {
     const el = document.getElementById(id); if (el) el.value = "";
   });
-  if (brindeCheckbox) {
-    brindeCheckbox.checked = false;
-    if (typeof toggleBrindeVenda === 'function') toggleBrindeVenda(false);
-  }
   if (document.getElementById("quantidadeInput")) document.getElementById("quantidadeInput").value = "1";
   if (document.getElementById("labelAgendaData")) document.getElementById("labelAgendaData").textContent = "Hoje";
   
@@ -675,7 +671,7 @@ function renderizarAgendamentos() {
         }
     }
 
-    const isBrindeAgenda = a.brinde === true;
+    const isBrindeAgenda = a.brinde === true || Number(a.valor || 0) === 0;
     const brindeBadgeAgenda = isBrindeAgenda
       ? `<div style="margin-top: 4px; font-size: 11px; color: #fff; background: linear-gradient(135deg, #8e44ff, #c0392b); padding: 2px 8px; border-radius: 6px; font-weight: 800; letter-spacing: 0.4px; display: inline-flex; align-items: center; gap: 4px;">🎁 BRINDE</div>`
       : "";

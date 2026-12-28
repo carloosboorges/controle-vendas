@@ -195,7 +195,7 @@ function renderizarListaHistorico() {
     historicoContainer.innerHTML = `<div class="empty">Nenhuma venda encontrada.</div>`;
   } else {
     historicoContainer.innerHTML = itensPagina.map(v => {
-      const isBrinde = v.brinde === true;
+      const isBrinde = v.brinde === true || Number(v.valor || 0) === 0;
       let diferencaDesconto = 0;
       let vb = 0;
       const baseMomento = Number(v.valorBaseMomento || state.valorBase100 || 2.5);
