@@ -196,44 +196,55 @@ function renderizarListaHistorico() {
   } else {
     historicoContainer.innerHTML = itensPagina.map(v => {
       const isBrinde = v.brinde === true || Number(v.valor || 0) === 0;
+      let valorIdealSemDesconto = 0;
       let diferencaDesconto = 0;
       let vb = 0;
       const baseMomento = Number(v.valorBaseMomento || state.valorBase100 || 2.5);
 
       if (v.vbucks !== undefined && Number(v.vbucks) > 0) {
         vb = Number(v.vbucks);
-        if (!isBrinde) {
-          let valorIdealSemDesconto = 0;
-
-          if (v.valorOriginal !== undefined && Number(v.valorOriginal) > 0) {
-            valorIdealSemDesconto = Number(v.valorOriginal);
-          } else if (typeof calcularPrecoPorVbucks === 'function') {
-            const itensVbLista = Array.isArray(v.itens)
-              ? v.itens.map(it => Number(it?.vbucks) || 0).filter(n => n > 0)
-              : [];
-            valorIdealSemDesconto = calcularPrecoPorVbucks(vb, itensVbLista);
-          } else {
-            valorIdealSemDesconto = (vb / 100) * baseMomento;
-          }
-
-          diferencaDesconto = valorIdealSemDesconto - Number(v.valor || 0);
+        if (v.valorOriginal !== undefined && Number(v.valorOriginal) > 0) {
+          valorIdealSemDesconto = Number(v.valorOriginal);
+        } else if (typeof calcularPrecoPorVbucks === 'function') {
+          const itensVbLista = Array.isArray(v.itens)
+            ? v.itens.map(it => Number(it?.vbucks) || 0).filter(n => n > 0)
+            : [];
+          valorIdealSemDesconto = calcularPrecoPorVbucks(vb, itensVbLista);
+        } else {
+          valorIdealSemDesconto = (vb / 100) * baseMomento;
         }
+        diferencaDesconto = valorIdealSemDesconto - Number(v.valor || 0);
       } else {
         vb = isBrinde
           ? 0
           : (typeof valorParaVBucks === 'function' ? valorParaVBucks(v.valor, baseMomento) : Math.round((Number(v.valor || 0) / baseMomento) * 100));
+        valorIdealSemDesconto = isBrinde ? 0 : Number(v.valor || 0);
         diferencaDesconto = 0; 
       }
 
       if (Math.abs(diferencaDesconto) < 0.1) diferencaDesconto = 0;
 
       const brindeBadgeHtml = isBrinde
-        ? `<div style="margin-top: 4px; font-size: 11px; color: #fff; background: linear-gradient(135deg, #8e44ff, #c0392b); padding: 2px 8px; border-radius: 6px; font-weight: 800; letter-spacing: 0.4px; display: inline-flex; align-items: center; gap: 4px;">🎁 BRINDE</div>`
+        ? `<div style="margin-top: 6px; font-size: 11px; color: #fff; background: linear-gradient(135deg, #8e44ff, #c0392b); padding: 2px 8px; border-radius: 6px; font-weight: 800; letter-spacing: 0.4px; display: inline-flex; align-items: center; gap: 4px;">🎁 BRINDE</div>`
         : "";
 
-      const descontoHtml = (!isBrinde && diferencaDesconto > 0.01)
-        ? `<div style="margin-top: 4px; font-size: 11px; color: #ffb74d; font-weight: 700;">🏷️ Desconto aplicado: -${money(diferencaDesconto)}</div>` 
-        : "";
+      const resumoDescontoHtml = (isBrinde && valorIdealSemDesconto > 0)
+        ? `
+          <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 2px; margin-bottom: 4px; padding-bottom: 4px; border-bottom: 1px dashed rgba(255,255,255,0.12); width: 100%; font-size: 11px;">
+            <div style="color: var(--muted);">Valor: <span style="text-decoration: line-through; color: #ccc; font-weight: 600;">${money(valorIdealSemDesconto)}</span></div>
+            <div style="color: #c084fc; font-weight: 700;">Desconto: -${money(valorIdealSemDesconto)}</div>
+          </div>
+          <div style="font-size: 10px; color: var(--muted); text-transform: uppercase; font-weight: 800; margin-bottom: 1px;">Total</div>
+        `
+        : (!isBrinde && diferencaDesconto > 0.01)
+          ? `
+            <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 2px; margin-bottom: 4px; padding-bottom: 4px; border-bottom: 1px dashed rgba(255,255,255,0.12); width: 100%; font-size: 11px;">
+              <div style="color: var(--muted);">Valor: <span style="text-decoration: line-through; color: #ccc; font-weight: 600;">${money(valorIdealSemDesconto)}</span></div>
+              <div style="color: #ffb74d; font-weight: 700;">🏷️ Desconto: -${money(diferencaDesconto)}</div>
+            </div>
+            <div style="font-size: 10px; color: var(--muted); text-transform: uppercase; font-weight: 800; margin-bottom: 1px;">Total</div>
+          `
+          : "";
 
       const obsHtml = v.observacao ? `<div style="margin-top: 6px; font-size: 12px; color: var(--accent-light); background: rgba(142,68,255,0.08); padding: 6px 10px; border-radius: 6px; border-left: 3px solid var(--accent); white-space: pre-wrap; word-break: break-word;">💬 <b>Observação:</b> ${esc(v.observacao)}</div>` : "";
       
@@ -325,14 +336,14 @@ function renderizarListaHistorico() {
               ${obsHtml}
             </div>
             
-            <div style="display: flex; flex-direction: column; align-items: flex-end; justify-content: flex-start; min-width: 130px;">
+            <div style="display: flex; flex-direction: column; align-items: flex-end; justify-content: flex-start; min-width: 155px;">
               ${breakdownHtml}
+              ${resumoDescontoHtml}
               <div style="display: flex; flex-direction: column; align-items: flex-end;">
-                 ${breakdownHtml ? `<div style="font-size: 10px; color: var(--muted); text-transform: uppercase; font-weight: 800; margin-bottom: 2px;">Total da Venda</div>` : ''}
+                 ${(!resumoDescontoHtml && breakdownHtml) ? `<div style="font-size: 10px; color: var(--muted); text-transform: uppercase; font-weight: 800; margin-bottom: 2px;">Total da Venda</div>` : ''}
                  <div class="history-value">${money(v.valor)}</div>
               </div>
               ${brindeBadgeHtml}
-              ${descontoHtml}
             </div>
             
           </div>
